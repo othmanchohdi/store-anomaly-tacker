@@ -1,6 +1,10 @@
 # Store Anomaly Tracker
 
-A Shopify embedded app that tells a merchant whether a drop in sales metrics comes from the store or from tracking, and what to check first. This is **Phase 1: alerts, read-only.** It never changes the store, ads or pixels.
+A Shopify embedded app that tells a merchant whether a drop in sales metrics comes from the store or from tracking, and what to check first.
+
+- **Phase 1: alerts, read-only.**
+- **Phase 3: approved fixes (this branch).** Diagnoses can suggest fixes (reconnect the app pixel, restore a test product, republish the previous theme, manual steps for ad platforms and checkout). Nothing changes without a staff approval, and only when `FIXES_ENABLED=true` and the store turned fixes on. Every change is logged with its before-state and can be rolled back. Checkout is never changed.
+- **Phase 2: diagnosis.** Each alert gets a root-cause class, a confidence level, the evidence and ordered next checks, using a storefront step test, change history, a consent signal and seasonality. Claude or ChatGPT explains it on Growth and Agency. Read-only.
 
 - **Setup:** see [SETUP.md](SETUP.md) (accounts, environment variables, deploy, testing).
 - **Open decisions and things to verify:** see [OPEN-DECISIONS.md](OPEN-DECISIONS.md).

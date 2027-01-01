@@ -1,4 +1,4 @@
-# Store Anomaly Tracker: Phase 1 setup guide
+# Store Anomaly Tracker: setup guide (Phases 1 to 3)
 
 This guide takes the Phase 1 codebase from this folder to a working app on a Shopify development store, then to production. Steps marked **(you)** need your own accounts and can't be done for you.
 
@@ -70,7 +70,7 @@ Every threshold can be changed per store in Settings (the ratio band and steady 
 | `SHOPIFY_API_KEY` | Yes | Client ID from the Partner dashboard |
 | `SHOPIFY_API_SECRET` | Yes | Client secret |
 | `SHOPIFY_APP_URL` | Yes | Your Vercel URL, e.g. `https://store-anomaly-tacker.vercel.app` |
-| `SCOPES` | Yes | `read_orders,write_pixels,read_customer_events` (must match `shopify.app.toml`) |
+| `SCOPES` | Yes | `read_orders,write_pixels,read_customer_events,read_themes` (must match `shopify.app.toml`; `read_themes` is new in Phase 2) |
 | `DATABASE_URL` | Yes, unless you use the Prisma Postgres integration | Pooled Postgres URL |
 | `DIRECT_URL` | Yes, unless you use the Prisma Postgres integration | Direct Postgres URL |
 | `ENCRYPTION_KEY` | Yes | 32 random bytes, base64: `openssl rand -base64 32`. Encrypts ad tokens and Slack URLs. Never change it after launch, or stored tokens can't be read. |
@@ -88,6 +88,11 @@ Every threshold can be changed per store in Settings (the ratio band and steady 
 | `TIKTOK_APP_ID`, `TIKTOK_APP_SECRET` | For TikTok | TikTok for Business developer app |
 | `ENABLE_SHOPIFYQL_BACKFILL` | No | `true` to backfill funnel history from Shopify analytics (see "Optional" below) |
 | `PIXEL_MAX_EVENTS_PER_MINUTE` | No | Per-store cap on pixel events, default 6000 |
+| `ANTHROPIC_API_KEY` | For Claude explanations (Phase 2) | Anthropic API key. Without it, diagnoses still work; only the AI explanation is missing. |
+| `AI_CLAUDE_MODEL` | No | Claude model for explanations. Default `claude-opus-5-6` (needs 30-day data retention on the Anthropic account). |
+| `OPENAI_API_KEY`, `OPENAI_MODEL` | For ChatGPT explanations (Phase 2) | Both needed. No model default: choose it in the OpenAI account. |
+| `ENABLE_EVENTS_API` | No | `true` to record app installs and updates from the Admin API events feed. Unverified, off by default. |
+| `FIXES_ENABLED` | No | `true` lets stores turn on approved fixes (Phase 3). Off by default: the app only suggests. |
 
 A platform whose variables are missing shows "Not available yet" on the Connections page; the rest of the app works.
 
@@ -147,6 +152,50 @@ Redirect URIs to register (replace the domain):
 - Set `BILLING_TEST=false` in production.
 - Check the pricing decision: this code uses the Billing API. If you prefer Shopify's **managed pricing** (plans set in the Partner dashboard), remove the `billing` block in `app/shopify.server.ts` and the Plans page actions, and read the active plan from the subscription instead.
 - Submit for review.
+
+## Phase 2: diagnosis (you)
+
+Phase 2 adds a diagnosis to every open alert. It only reports; it never changes the store.
+
+What it does:
+- **Root-cause class and confidence.** `app/lib/diagnosis/classify.ts` weighs the Phase 1 rule's result, the storefront test, recent store changes, the consent signal and seasonality, and picks storefront break, tracking break, traffic or campaign change, seasonality or unknown, with high, medium or low confidence. Weights are in `DIAGNOSIS_WEIGHTS`.
+- **Storefront step test.** `app/services/synthetic.server.ts` walks product page, add to cart, cart and checkout start with plain web requests (no browser). It stops at the redirect into checkout, enters no contact or payment details, so it creates no order, and it clears its own cart. It runs every 6 hours on hourly plans, daily on Free, and right after a new alert. Password-protected development stores need the storefront password in Settings.
+- **Change history.** Theme publishes and edits from the `themes/publish` and `themes/update` webhooks, plus an hourly poll of the live theme, and the app's own pixel reconnects. App installs and updates only with `ENABLE_EVENTS_API=true` (unverified).
+- **Consent and privacy signal.** The share of Shopify orders the app pixel saw, and the share of sessions with marketing consent (new `consent_m` pixel event).
+- **Known tracking gaps.** The storefront test notes accelerated checkout buttons and slide-out carts, which can skip funnel events.
+- **AI explanation** (Growth and Agency). Claude or ChatGPT, per store in Settings, explains the diagnosis and drafts steps. It receives only metric values and the engine's result, no customer data and no staff names. Each diagnosis stores the model and prompt version. Results are cached by input hash; weekly limits are in `AI_WEEKLY_LIMITS`.
+
+To turn it on:
+1. Add `read_themes` to `SCOPES` in Vercel (it is already in `shopify.app.toml`).
+2. Optional: add `ANTHROPIC_API_KEY` (and `OPENAI_API_KEY` with `OPENAI_MODEL` for ChatGPT).
+3. Deploy (the migration `20270101020000_phase2_diagnosis` runs on build; it only adds tables and nullable columns).
+4. Run `npm run deploy` so Shopify gets the new scope, webhooks and pixel version, then open the app in the store and approve the new permission.
+5. Open **Diagnoses** and press **Run storefront test**.
+
+## Phase 3: approved fixes (you)
+
+Phase 3 turns some diagnoses into fix suggestions. **The app never changes a store unless all of these are true:** `FIXES_ENABLED=true` in Vercel, the store turned on "Allow the app to make changes I approve" in Settings, the store granted the fix's permission, and a staff member ticked the confirmation and approved that one fix. Checkout is never changed by the app.
+
+| Fix | When it's suggested | Approval | Rollback |
+|---|---|---|---|
+| Reconnect the app pixel | Tracking break and the app's own pixel is not connected | One click | Deletes the pixel again, or restores its previous settings |
+| Set the test product back to Active | Storefront test fails on the product page and the product is draft or archived | Per change (before and after shown) | Sets the previous status |
+| Republish the previous theme | Storefront break with a theme publish before the drop | Preview first, then a second approval to publish | Republishes the theme that was live |
+| Ad platform pixel steps | Tracking break on GA4, Meta, Google Ads or TikTok | Manual: the merchant follows the steps | None |
+| Checkout steps | Storefront test can't reach checkout | Manual only, never automated | None |
+
+How it's built:
+- `app/lib/fixes/policy.ts` decides whether an action is allowed (switches, confirmation, scopes, approval mode, checkout guard, rollback window). Every write goes through `runFixAction` in `app/services/fixes.server.ts`.
+- Before any write the app re-reads the store; if it no longer matches what the fix was suggested for, the fix is refused as stale.
+- Every suggestion, approval, change, rollback and recovery check is written to the append-only `FixLog`, with the before and after state. A rollback is a new entry; history is never edited.
+- Recovery: an applied fix is "recovered" when its alert closes after the fix, and "not recovered" if the alert is still open 72 hours later.
+- The approver is recorded from Shopify's session token as "Staff member <id>". Names aren't stored.
+
+To turn it on for testing:
+1. Deploy the `phase-3` branch (migration `20270101040000_phase3_fixes` only adds a column and two tables).
+2. Add `write_themes,write_products` to `scopes` in `shopify.app.toml` and to `SCOPES` in Vercel, then `npm run deploy` and approve the new permissions in the store. `write_themes` may need Shopify's approval for public apps; check before launch.
+3. Set `FIXES_ENABLED=true` in Vercel (Preview first is safest), redeploy, then tick "Allow the app to make changes I approve" in Settings.
+4. Open **Fixes**.
 
 ## Optional: funnel history on day one (ShopifyQL)
 

@@ -2,13 +2,14 @@ import prisma from "../db.server";
 import type { AdminGraphql } from "../shopify.server";
 import { randomToken } from "../lib/crypto.server";
 import { safeTimeZone, toLocalParts } from "../lib/time";
+import { recordChange } from "./changes.server";
 import { gql } from "./gql.server";
 import { backfillDates, syncOrders } from "./orders.server";
 import { backfillShopifyAnalytics, shopifyqlEnabled } from "./shopifyql.server";
 
 const SHOP_QUERY = `#graphql
   query AnomalyShop {
-    shop { name email contactEmail currencyCode ianaTimezone myshopifyDomain }
+    shop { name email contactEmail currencyCode ianaTimezone myshopifyDomain primaryDomain { host } }
   }`;
 
 export async function refreshShopDetails(domain: string, admin: AdminGraphql) {
@@ -22,6 +23,7 @@ export async function refreshShopDetails(domain: string, admin: AdminGraphql) {
       email: s.contactEmail || s.email,
       currency: s.currencyCode,
       timezone: safeTimeZone(s.ianaTimezone),
+      storefrontDomain: s.primaryDomain?.host ?? null,
       ingestKey: randomToken(24),
     },
     update: {
@@ -29,6 +31,7 @@ export async function refreshShopDetails(domain: string, admin: AdminGraphql) {
       email: s.contactEmail || s.email,
       currency: s.currencyCode,
       timezone: safeTimeZone(s.ianaTimezone),
+      storefrontDomain: s.primaryDomain?.host ?? null,
       uninstalledAt: null,
     },
   });
@@ -69,6 +72,18 @@ export async function ensureWebPixel(admin: AdminGraphql, shop: { id: string; do
     throw new Error(`webPixelCreate: ${errors.map((e) => e.message).join("; ")}`);
   }
   await prisma.shop.update({ where: { id: shop.id }, data: { webPixelId: id ?? null } });
+  if (id) {
+    // Change history (Phase 2): the app (re)connected its own pixel.
+    await recordChange(shop.id, {
+      kind: "pixel_connected",
+      source: "app",
+      occurredAt: new Date(),
+      subject: "Anomaly Tracker app pixel",
+      subjectId: id,
+      actor: "Anomaly Tracker",
+      dedupeKey: `pixel_connected:${id}:${new Date().toISOString().slice(0, 13)}`,
+    }).catch(() => undefined);
+  }
   return id;
 }
 

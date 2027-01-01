@@ -12,9 +12,9 @@ Everything below is left as clear configuration or a `TODO` in the code. Search 
 | SEO baseline length | Not built (Search Console is Phase 2) | — |
 | Support email and response time | Not in the app yet (Support page not built) | — |
 | ADA / WCAG claims | No compliance claim is made anywhere in the app | — |
-| Activity-log revert design, Activity page | Not designed, not built | Phase 2 |
-| Rollback history length | Phase 3 | — |
-| AI: bring your own keys vs. app-held keys | Settings stores Claude or ChatGPT only | Phase 2 |
+| Activity-log revert design, Activity page | Not designed, not built (Phase 2 records theme and pixel changes only) | Phase 2 |
+| Rollback history length | `app/lib/fixes/policy.ts` `ROLLBACK_WINDOW_DAYS` | 90 days (roadmap proposal); fix records and logs are kept until the store is deleted |
+| AI: bring your own keys vs. app-held keys | App-held keys in env vars (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`) | Phase 2 built with app-held keys |
 | Beta target: 70% of alerts marked useful | No feedback button yet | Phase 2 candidate |
 
 ## Thresholds the roadmap leaves open
@@ -48,3 +48,43 @@ Everything below is left as clear configuration or a `TODO` in the code. Search 
 - Webhook coverage for pages, themes and Flow; reliable actor names in the activity log (Phase 2 activity log).
 - Meta and TikTok app review timelines.
 - Search Console access for clients without a verified property (Phase 2).
+
+## Phase 2 (diagnosis) decisions taken in code
+
+| Decision | Where | What the code does |
+|---|---|---|
+| Storefront test engine | `app/services/synthetic.server.ts` | Plain HTTP requests, no headless browser (Vercel functions can't run one comfortably). Catches 404, 5xx, sold out, cart API errors and checkout not reachable; misses JavaScript-only breaks. A browser service is the upgrade path. |
+| Storefront test schedule | `syntheticIntervalHours` | Every 6 h on hourly plans, every 24 h on Free, plus right after a new alert |
+| Diagnosis weights and confidence cut-offs | `app/lib/diagnosis/classify.ts` `DIAGNOSIS_WEIGHTS`, `SIGNAL_LIMITS` | Starting values to tune with beta stores |
+| Seasonal periods | `app/lib/diagnosis/signals.ts` `SEASONAL_PERIODS` | Black Friday/Cyber Monday, Christmas/New Year, Valentine's Day; no per-store calendar yet |
+| AI weekly limits | `app/lib/diagnosis/ai.ts` `AI_WEEKLY_LIMITS` | Growth 50, Agency 200 explanations a week; Free and Starter none. The roadmap's trial limit (3 a week) isn't applied because the app doesn't store trial state yet. |
+| Default Claude model | `DEFAULT_CLAUDE_MODEL` | `claude-opus-5-6`, changeable with `AI_CLAUDE_MODEL`. A cheaper model lowers the cost per explanation; that's a pricing choice. |
+| AI calls use plain HTTPS | `app/services/ai.server.ts` | The official `@anthropic-ai/sdk` and `openai` packages aren't installed; switch once they're added |
+| Change history retention | `DIAGNOSIS_HISTORY_DAYS` | 30 days of storefront runs and change events for every plan (screens show the plan's window) |
+| Staff names | `describeChange(..., withActor)` | Shown on the Diagnoses screen, left out of evidence text and never sent to the AI |
+
+## Phase 2: needs checking against a live store
+
+- Shopify's theme webhook payload fields (`role`, `updated_at`, `admin_graphql_api_id`) and the `themes(roles: [MAIN])` query with `read_themes`.
+- Admin API `events` query coverage for app installs and updates (`ENABLE_EVENTS_API`).
+- `init.customerPrivacy.marketingAllowed` in the web pixel sandbox.
+- The storefront test against a real store: password page form, `/checkout` redirect shape, bot protection on `/cart/add.js`.
+- Whether the storefront test's requests show up in Shopify's own analytics as sessions (its user agent is `StoreAnomalyTracker-StorefrontTest/1.0`).
+
+## Phase 3 (fixes) decisions taken in code
+
+| Decision | Where | What the code does |
+|---|---|---|
+| Which fixes exist | `app/lib/fixes/proposals.ts` | App pixel reconnect, test product status, theme rollback (republish the previous theme), plus manual steps for ad platforms and checkout |
+| Theme code changes (diff review) | Not built | Needs the activity-log revert design (theme file snapshots) and probably Shopify's approval for theme file writes; theme fixes republish a whole previous theme instead |
+| Ad-platform one-click fixes | Not built | Connections are read-only; write scopes need new platform reviews |
+| Discount pause, accessibility fixes, alt text | Not built | Depend on the Phase 2 additions (discount tracker, accessibility checks) that aren't built yet |
+| Automation without approval | Not built on purpose | Every write needs a staff approval; the roadmap's "automation for low-risk types" stays manual until proven in beta |
+| Approver identity | `app/routes/app.fixes.tsx` | Shopify session token user id; the roadmap's "user with edit access" check isn't stricter than "has access to the app" |
+| Write scopes | `shopify.app.toml` | `write_themes` and `write_products` are commented out so stores aren't asked for write access while fixes are off |
+
+## Phase 3: needs checking against a live store
+
+- `themePublish`, `theme(id:)`, `productUpdate(product:)`, `webPixel`, `webPixelDelete` on the 2026-10 Admin API.
+- Whether `write_themes` needs Shopify's exemption for `themePublish` (it does for theme file writes).
+- The theme preview link `?preview_theme_id=` on the store's primary domain.
