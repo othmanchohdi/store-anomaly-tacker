@@ -3,6 +3,7 @@
 type = "web_pixel_extension"
 name = "anomaly-pixel"
 runtime_context = "strict"
+uid = "acd89d7e-ab0c-c43e-3c8d-748877eb77070958e0fe"
 # uid is added by Shopify CLI on first `shopify app deploy` / `shopify app dev`.
 
 # Load only when the visitor allows analytics. The pixel needs nothing else.
