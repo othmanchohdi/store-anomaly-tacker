@@ -13,7 +13,7 @@ Everything below is left as clear configuration or a `TODO` in the code. Search 
 | Support email and response time | Not in the app yet (Support page not built) | — |
 | ADA / WCAG claims | No compliance claim is made anywhere in the app | — |
 | Activity-log revert design, Activity page | Not designed, not built (Phase 2 records theme and pixel changes only) | Phase 2 |
-| Rollback history length | Phase 3 | — |
+| Rollback history length | `app/lib/fixes/policy.ts` `ROLLBACK_WINDOW_DAYS` | 90 days (roadmap proposal); fix records and logs are kept until the store is deleted |
 | AI: bring your own keys vs. app-held keys | App-held keys in env vars (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`) | Phase 2 built with app-held keys |
 | Beta target: 70% of alerts marked useful | No feedback button yet | Phase 2 candidate |
 
@@ -70,3 +70,21 @@ Everything below is left as clear configuration or a `TODO` in the code. Search 
 - `init.customerPrivacy.marketingAllowed` in the web pixel sandbox.
 - The storefront test against a real store: password page form, `/checkout` redirect shape, bot protection on `/cart/add.js`.
 - Whether the storefront test's requests show up in Shopify's own analytics as sessions (its user agent is `StoreAnomalyTracker-StorefrontTest/1.0`).
+
+## Phase 3 (fixes) decisions taken in code
+
+| Decision | Where | What the code does |
+|---|---|---|
+| Which fixes exist | `app/lib/fixes/proposals.ts` | App pixel reconnect, test product status, theme rollback (republish the previous theme), plus manual steps for ad platforms and checkout |
+| Theme code changes (diff review) | Not built | Needs the activity-log revert design (theme file snapshots) and probably Shopify's approval for theme file writes; theme fixes republish a whole previous theme instead |
+| Ad-platform one-click fixes | Not built | Connections are read-only; write scopes need new platform reviews |
+| Discount pause, accessibility fixes, alt text | Not built | Depend on the Phase 2 additions (discount tracker, accessibility checks) that aren't built yet |
+| Automation without approval | Not built on purpose | Every write needs a staff approval; the roadmap's "automation for low-risk types" stays manual until proven in beta |
+| Approver identity | `app/routes/app.fixes.tsx` | Shopify session token user id; the roadmap's "user with edit access" check isn't stricter than "has access to the app" |
+| Write scopes | `shopify.app.toml` | `write_themes` and `write_products` are commented out so stores aren't asked for write access while fixes are off |
+
+## Phase 3: needs checking against a live store
+
+- `themePublish`, `theme(id:)`, `productUpdate(product:)`, `webPixel`, `webPixelDelete` on the 2026-10 Admin API.
+- Whether `write_themes` needs Shopify's exemption for `themePublish` (it does for theme file writes).
+- The theme preview link `?preview_theme_id=` on the store's primary domain.

@@ -187,7 +187,10 @@ function DiagnosisCard({ a, busy, onRediagnose, providerLabel }: { a: Item; busy
             ) : null}
           </>
         ) : null}
-        <s-stack direction="inline" justifyContent="end">
+        <s-stack direction="inline" gap="small-200" justifyContent="end">
+          <s-button href="/app/fixes" variant="tertiary">
+            Suggested fixes
+          </s-button>
           <s-button onClick={onRediagnose} {...(busy ? { disabled: true } : {})}>
             Diagnose again
           </s-button>
@@ -223,7 +226,7 @@ export default function Diagnoses() {
         <s-stack direction="block" gap="base">
           <GroupHeading
             title="Open alerts"
-            description="Each alert gets a likely cause, a confidence level, the evidence and what to check first. Diagnoses only report. They never change your store."
+            description="Each alert gets a likely cause, a confidence level, the evidence and what to check first. Diagnoses only report; any fix waits for your approval on the Fixes page."
           />
           {d.items.length === 0 ? (
             <s-section accessibilityLabel="No open alerts">

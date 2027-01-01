@@ -31,7 +31,8 @@ export async function recordChange(shopId: string, c: NewChange) {
       detail: (c.detail ?? undefined) as Prisma.InputJsonValue | undefined,
       dedupeKey: c.dedupeKey,
     },
-    update: {},
+    // A later source can add detail (the poll knows the previous theme; the webhook doesn't).
+    update: c.detail ? { detail: c.detail as Prisma.InputJsonValue } : {},
   });
 }
 
@@ -57,6 +58,7 @@ export async function pollLiveTheme(
       occurredAt: new Date(change.occurredAt),
       subject: change.subject,
       subjectId: t.id,
+      ...(change.kind === "theme_published" && shop.liveThemeId ? { detail: { previousThemeId: shop.liveThemeId } } : {}),
       dedupeKey: `${change.kind}:${t.id}:${new Date(t.updatedAt).toISOString()}`,
     });
   }

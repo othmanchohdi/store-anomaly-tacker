@@ -91,6 +91,9 @@ model Shop {
   liveThemeUpdatedAt     String? // its updatedAt (ISO)
   lastThemePollAt        DateTime?
 
+  // Phase 3: approved fixes (off unless FIXES_ENABLED=true and the merchant turns this on)
+  fixesEnabled           Boolean   @default(false)
+
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
@@ -103,6 +106,8 @@ model Shop {
   changeEvents     ChangeEvent[]
   diagnoses        Diagnosis[]
   aiUsage          AiUsage[]
+  fixes            Fix[]
+  fixLogs          FixLog[]
 }
 
 // Hourly counters keyed by the shop's local date and hour.
@@ -176,6 +181,7 @@ model Anomaly {
   shop         Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
   deliveries   AlertDelivery[]
   diagnosis    Diagnosis?
+  fixes        Fix[]
 
   @@index([shopId, status])
   @@index([shopId, metricKey])
@@ -293,4 +299,64 @@ model AiUsage {
   shop         Shop   @relation(fields: [shopId], references: [id], onDelete: Cascade)
 
   @@unique([shopId, weekStart])
+}
+
+// ---------------------------------------------------------------------------
+// Phase 3: fixes. Nothing is applied without the merchant's approval; every
+// applied change keeps its before-state and a rollback. Checkout is never
+// changed by the app.
+// ---------------------------------------------------------------------------
+
+model Fix {
+  id             String    @id @default(cuid())
+  shopId         String
+  anomalyId      String?
+  type           String // app_pixel_reconnect | theme_rollback | product_status_restore | ad_platform_setting | checkout_manual
+  risk           String // low | medium | high
+  mode           String // one_click | per_change | preview_then_publish | manual
+  status         String    @default("proposed") // proposed | preview_ready | applied | rolled_back | failed | dismissed | done_by_merchant
+  title          String
+  description    String
+  target         Json
+  proposed       Json
+  expectedBefore Json
+  steps          Json
+  before         Json? // state captured just before applying
+  after          Json? // state right after applying
+  rollback       Json? // how to undo, captured when applied
+  previewUrl     String?
+  metricKey      String?
+  dedupeKey      String
+  error          String?
+  approvedBy     String?
+  approvedAt     DateTime?
+  appliedAt      DateTime?
+  rolledBackAt   DateTime?
+  recoveryStatus String? // pending | recovered | not_recovered | unknown
+  recoveryNote   String?
+  recoveryCheckedAt DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  shop           Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  anomaly        Anomaly?  @relation(fields: [anomalyId], references: [id], onDelete: SetNull)
+  logs           FixLog[]
+
+  @@unique([shopId, dedupeKey])
+  @@index([shopId, status])
+}
+
+// Append-only record of every suggestion, approval, change and rollback.
+model FixLog {
+  id      String   @id @default(cuid())
+  fixId   String
+  shopId  String
+  action  String // proposed | approved | preview_created | applied | rolled_back | failed | dismissed | marked_done | recovery_checked
+  actor   String // "Anomaly Tracker" for the app, or the staff member who approved
+  detail  Json?
+  at      DateTime @default(now())
+  fix     Fix      @relation(fields: [fixId], references: [id], onDelete: Cascade)
+  shop    Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([shopId, at])
+  @@index([fixId, at])
 }

@@ -42,6 +42,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     syntheticEnabled: shop.syntheticEnabled,
     syntheticProductHandle: shop.syntheticProductHandle ?? "",
     storefrontPasswordSaved: !!shop.storefrontPasswordEnc,
+    fixesAvailable: process.env.FIXES_ENABLED === "true",
+    fixesEnabled: shop.fixesEnabled,
   };
 };
 
@@ -124,6 +126,8 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       syntheticProductHandle: handle || null,
       ...(storefrontPassword ? { storefrontPasswordEnc: encrypt(storefrontPassword) } : {}),
       ...(form.get("clearStorefrontPassword") === "on" ? { storefrontPasswordEnc: null } : {}),
+      // Phase 3: only meaningful when the app-wide FIXES_ENABLED switch is on.
+      fixesEnabled: process.env.FIXES_ENABLED === "true" && form.get("fixesEnabled") === "on",
     },
   });
   return { ok: "Settings saved." };
@@ -293,6 +297,24 @@ export default function Settings() {
               />
               {d.storefrontPasswordSaved ? <s-checkbox name="clearStorefrontPassword" label="Remove the saved storefront password" /> : null}
             </s-stack>
+          </AnnotatedSection>
+
+          <s-divider />
+
+          <AnnotatedSection
+            title="Approved fixes"
+            description="Lets the app make a suggested change after you approve it. Every change keeps its previous state so you can roll it back. Checkout is never changed by the app."
+          >
+            {d.fixesAvailable ? (
+              <s-checkbox
+                name="fixesEnabled"
+                label="Allow the app to make changes I approve"
+                defaultChecked={d.fixesEnabled}
+                details="Off by default. Each change still needs its own approval on the Fixes page."
+              />
+            ) : (
+              <s-paragraph color="subdued">Making changes is turned off for this app. Suggestions still appear on the Fixes page.</s-paragraph>
+            )}
           </AnnotatedSection>
 
           <s-divider />

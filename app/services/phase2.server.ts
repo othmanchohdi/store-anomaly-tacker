@@ -3,6 +3,7 @@ import type { AdminGraphql } from "../shopify.server";
 import { pollAppEvents, pollLiveTheme } from "./changes.server";
 import type { CheckSummary } from "./checks.server";
 import { diagnoseOpenAnomalies } from "./diagnoses.server";
+import { checkRecoveries, proposeFixesForShop } from "./fixes.server";
 import { isSyntheticDue, runSyntheticTest } from "./synthetic.server";
 
 /** Theme polling is skipped until the store has granted read_themes. */
@@ -11,8 +12,9 @@ function missingScope(err: unknown) {
 }
 
 /**
- * Phase 2 steps after a store's checks: change history, storefront test,
- * then a diagnosis for each open anomaly. Reports only; changes nothing.
+ * Steps after a store's checks: change history, storefront test, a
+ * diagnosis for each open anomaly (Phase 2), then fix suggestions and
+ * recovery tracking (Phase 3). Nothing here changes the store.
  */
 export async function runDiagnosisStepsForShop(
   shopId: string,
@@ -39,5 +41,11 @@ export async function runDiagnosisStepsForShop(
     );
   }
   if (openCount > 0) await diagnoseOpenAnomalies(shopId, { withAi: true, maxAiCalls: 3, now });
+
+  // Phase 3: suggestions only (reads the store). Applying always waits for the merchant's approval.
+  if (openCount > 0) {
+    await proposeFixesForShop(shopId, admin).catch((err) => notes.push(`fix suggestions: ${(err as Error).message}`));
+  }
+  await checkRecoveries(shopId, now).catch((err) => notes.push(`fix recovery: ${(err as Error).message}`));
   return notes;
 }

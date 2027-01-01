@@ -18,6 +18,10 @@ include_config_on_deploy = true
 # read_themes (Phase 2): live theme changes for the diagnosis change history (read only)
 # Optional, with ENABLE_SHOPIFYQL_BACKFILL=true: add read_reports (needs Level 2 protected customer data approval)
 scopes = "read_orders,write_pixels,read_customer_events,read_themes"
+# Phase 3 (approved fixes): when you turn on FIXES_ENABLED, add write_themes (theme rollback) and
+# write_products (restore a test product's status) here and in SCOPES, then run `npm run deploy`.
+# They are left out so stores are not asked for write access while fixes are off.
+# scopes = "read_orders,write_pixels,read_customer_events,read_themes,write_themes,write_products"
 
 [auth]
 redirect_urls = ["https://store-anomaly-tacker.vercel.app/auth/callback"]

@@ -1,4 +1,4 @@
-# Store Anomaly Tracker: setup guide (Phases 1 and 2)
+# Store Anomaly Tracker: setup guide (Phases 1 to 3)
 
 This guide takes the Phase 1 codebase from this folder to a working app on a Shopify development store, then to production. Steps marked **(you)** need your own accounts and can't be done for you.
 
@@ -92,6 +92,7 @@ Every threshold can be changed per store in Settings (the ratio band and steady 
 | `AI_CLAUDE_MODEL` | No | Claude model for explanations. Default `claude-opus-5-6` (needs 30-day data retention on the Anthropic account). |
 | `OPENAI_API_KEY`, `OPENAI_MODEL` | For ChatGPT explanations (Phase 2) | Both needed. No model default: choose it in the OpenAI account. |
 | `ENABLE_EVENTS_API` | No | `true` to record app installs and updates from the Admin API events feed. Unverified, off by default. |
+| `FIXES_ENABLED` | No | `true` lets stores turn on approved fixes (Phase 3). Off by default: the app only suggests. |
 
 A platform whose variables are missing shows "Not available yet" on the Connections page; the rest of the app works.
 
@@ -170,6 +171,31 @@ To turn it on:
 3. Deploy (the migration `20270101020000_phase2_diagnosis` runs on build; it only adds tables and nullable columns).
 4. Run `npm run deploy` so Shopify gets the new scope, webhooks and pixel version, then open the app in the store and approve the new permission.
 5. Open **Diagnoses** and press **Run storefront test**.
+
+## Phase 3: approved fixes (you)
+
+Phase 3 turns some diagnoses into fix suggestions. **The app never changes a store unless all of these are true:** `FIXES_ENABLED=true` in Vercel, the store turned on "Allow the app to make changes I approve" in Settings, the store granted the fix's permission, and a staff member ticked the confirmation and approved that one fix. Checkout is never changed by the app.
+
+| Fix | When it's suggested | Approval | Rollback |
+|---|---|---|---|
+| Reconnect the app pixel | Tracking break and the app's own pixel is not connected | One click | Deletes the pixel again, or restores its previous settings |
+| Set the test product back to Active | Storefront test fails on the product page and the product is draft or archived | Per change (before and after shown) | Sets the previous status |
+| Republish the previous theme | Storefront break with a theme publish before the drop | Preview first, then a second approval to publish | Republishes the theme that was live |
+| Ad platform pixel steps | Tracking break on GA4, Meta, Google Ads or TikTok | Manual: the merchant follows the steps | None |
+| Checkout steps | Storefront test can't reach checkout | Manual only, never automated | None |
+
+How it's built:
+- `app/lib/fixes/policy.ts` decides whether an action is allowed (switches, confirmation, scopes, approval mode, checkout guard, rollback window). Every write goes through `runFixAction` in `app/services/fixes.server.ts`.
+- Before any write the app re-reads the store; if it no longer matches what the fix was suggested for, the fix is refused as stale.
+- Every suggestion, approval, change, rollback and recovery check is written to the append-only `FixLog`, with the before and after state. A rollback is a new entry; history is never edited.
+- Recovery: an applied fix is "recovered" when its alert closes after the fix, and "not recovered" if the alert is still open 72 hours later.
+- The approver is recorded from Shopify's session token as "Staff member <id>". Names aren't stored.
+
+To turn it on for testing:
+1. Deploy the `phase-3` branch (migration `20270101040000_phase3_fixes` only adds a column and two tables).
+2. Add `write_themes,write_products` to `scopes` in `shopify.app.toml` and to `SCOPES` in Vercel, then `npm run deploy` and approve the new permissions in the store. `write_themes` may need Shopify's approval for public apps; check before launch.
+3. Set `FIXES_ENABLED=true` in Vercel (Preview first is safest), redeploy, then tick "Allow the app to make changes I approve" in Settings.
+4. Open **Fixes**.
 
 ## Optional: funnel history on day one (ShopifyQL)
 
