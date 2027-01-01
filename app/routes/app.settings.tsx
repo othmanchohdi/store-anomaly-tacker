@@ -7,6 +7,7 @@ import { decryptOrNull, encrypt } from "../lib/crypto.server";
 import { DEFAULT_THRESHOLDS, resolveThresholds } from "../lib/engine/thresholds";
 import { getPlan } from "../lib/plans";
 import { requireShop } from "../services/context.server";
+import { AnnotatedSection, DetailRows, ResponsiveGrid } from "../components/ui";
 import { sendEmail, sendSlack } from "../services/alerts.server";
 import { buildSlackMessage } from "../lib/alert-message";
 
@@ -29,7 +30,13 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     slackAlerts: shop.slackAlerts,
     slackConfigured: !!decryptOrNull(shop.slackWebhookEnc),
     slackAllowed: plan.slackAlerts,
-    plan: { name: plan.name, isFree: plan.id === "FREE", adAccounts: plan.maxAdAccounts, frequency: plan.checkFrequency },
+    plan: {
+      name: plan.name,
+      isFree: plan.id === "FREE",
+      adAccounts: plan.maxAdAccounts,
+      frequency: plan.checkFrequency,
+      ai: plan.aiDiagnoses,
+    },
     pct: PCT_FIELDS.map((f) => ({ ...f, value: Math.round(t[f.key] * 100), def: Math.round(DEFAULT_THRESHOLDS[f.key] * 100) })),
     minSessions: t.minSessionsPerDay,
   };
@@ -116,73 +123,100 @@ export default function Settings() {
   const saving = nav.state !== "idle";
   const tester = useFetcher<typeof action>();
   const testResult = tester.data;
+  const adAccounts = Number.isFinite(d.plan.adAccounts) ? String(d.plan.adAccounts) : "Unlimited";
 
   return (
     <s-page heading="Settings">
-      <Form method="post">
+      {/* data-save-bar lets Shopify admin show its Save / Discard bar when a field changes. */}
+      <Form method="post" data-save-bar>
         <input type="hidden" name="intent" value="save" />
-        <s-stack direction="block" gap="base">
-          <s-text color="subdued">This store</s-text>
-          {result && "ok" in result ? <s-banner tone="success">{result.ok}</s-banner> : null}
-          {result && "error" in result ? <s-banner tone="critical">{result.error}</s-banner> : null}
+        <s-stack direction="block" gap="large">
+          {result && "ok" in result ? (
+            <s-banner tone="success" dismissible>
+              {result.ok}
+            </s-banner>
+          ) : null}
+          {result && "error" in result ? (
+            <s-banner tone="critical" heading="Settings were not saved">
+              {result.error}
+            </s-banner>
+          ) : null}
 
-          <s-section heading="AI model">
-            <s-choice-list
-              name="aiProvider"
-              label="Model provider"
-              details="Choose the model that writes diagnoses and fix steps. Diagnoses arrive in Phase 2; checks themselves never depend on the model."
-              values={[d.aiProvider]}
-            >
-              <s-choice value="claude">Claude</s-choice>
-              <s-choice value="chatgpt">ChatGPT</s-choice>
-            </s-choice-list>
-          </s-section>
-
-          <s-section heading="Alert channels">
+          <AnnotatedSection
+            title="Alert channels"
+            description="Where alerts go when a check finds an anomaly. Email is included on every plan; Slack on Growth and Agency."
+          >
             <s-stack direction="block" gap="base">
-              <s-checkbox name="emailAlerts" label="Email" defaultChecked={d.emailAlerts} />
-              <s-email-field
-                name="alertEmail"
-                label="Send alerts to"
-                placeholder={d.defaultEmail || "you@example.com"}
-                details={d.defaultEmail ? `Leave empty to use the store email (${d.defaultEmail}).` : undefined}
-                defaultValue={d.alertEmail}
-              />
-              <s-checkbox
-                name="slackAlerts"
-                label="Slack"
-                defaultChecked={d.slackAlerts}
-                disabled={!d.slackAllowed}
-                details={d.slackAllowed ? undefined : "Slack alerts are part of the Growth and Agency plans."}
-              />
-              {d.slackAllowed ? (
-                <>
-                  <s-url-field
-                    name="slackWebhookUrl"
-                    label="Slack incoming webhook URL"
-                    placeholder={d.slackConfigured ? "Saved. Paste a new URL to replace it." : "https://hooks.slack.com/services/..."}
-                  />
-                  {d.slackConfigured ? <s-checkbox name="clearSlack" label="Remove the saved Slack webhook" /> : null}
-                </>
-              ) : null}
-              <s-checkbox name="sms" label="SMS (Phase 2)" disabled />
-              <s-stack direction="inline" gap="small-200" alignItems="center">
+              <s-stack direction="block" gap="small-200">
+                <s-checkbox name="emailAlerts" label="Email alerts" {...(d.emailAlerts ? { defaultChecked: true } : {})} />
+                <s-email-field
+                  name="alertEmail"
+                  label="Send alerts to"
+                  placeholder={d.defaultEmail || "you@example.com"}
+                  details={d.defaultEmail ? `Leave empty to use the store email (${d.defaultEmail}).` : undefined}
+                  defaultValue={d.alertEmail}
+                />
+              </s-stack>
+              <s-divider />
+              <s-stack direction="block" gap="small-200">
+                <s-checkbox
+                  name="slackAlerts"
+                  label="Slack alerts"
+                  {...(d.slackAlerts ? { defaultChecked: true } : {})}
+                  {...(!d.slackAllowed ? { disabled: true } : {})}
+                  details={d.slackAllowed ? undefined : "Slack alerts are part of the Growth and Agency plans."}
+                />
+                {d.slackAllowed ? (
+                  <>
+                    <s-url-field
+                      name="slackWebhookUrl"
+                      label="Slack incoming webhook URL"
+                      placeholder={
+                        d.slackConfigured ? "Saved. Paste a new URL to replace it." : "https://hooks.slack.com/services/..."
+                      }
+                    />
+                    {d.slackConfigured ? <s-checkbox name="clearSlack" label="Remove the saved Slack webhook" /> : null}
+                  </>
+                ) : (
+                  <s-box>
+                    <s-link href="/app/plans">Compare plans</s-link>
+                  </s-box>
+                )}
+              </s-stack>
+              <s-divider />
+              <s-checkbox name="sms" label="SMS alerts" details="Coming in Phase 2." disabled />
+              <s-divider />
+              <s-grid gridTemplateColumns="1fr auto" gap="base" alignItems="center">
+                <s-stack direction="block" gap="small-400">
+                  <s-text type="strong">Test your alerts</s-text>
+                  <s-text color="subdued" fontSize="small">
+                    Sends a sample alert with the saved settings. Save first if you changed them.
+                  </s-text>
+                </s-stack>
                 <s-button
+                  icon="notification"
                   onClick={() => tester.submit({ intent: "test-alert" }, { method: "post" })}
                   {...(tester.state !== "idle" ? { loading: true } : {})}
                 >
-                  Send a test alert
+                  Send test alert
                 </s-button>
-                <s-text color="subdued">Uses the saved settings. Save first if you changed them.</s-text>
-              </s-stack>
-              {testResult && "ok" in testResult ? <s-banner tone="success">{testResult.ok}</s-banner> : null}
+              </s-grid>
+              {testResult && "ok" in testResult ? (
+                <s-banner tone="success" dismissible>
+                  {testResult.ok}
+                </s-banner>
+              ) : null}
               {testResult && "error" in testResult ? <s-banner tone="critical">{testResult.error}</s-banner> : null}
             </s-stack>
-          </s-section>
+          </AnnotatedSection>
 
-          <s-section heading="Alert thresholds">
-            <s-paragraph color="subdued">These defaults apply to this store.</s-paragraph>
-            <s-grid gridTemplateColumns="repeat(2, 1fr)" gap="base">
+          <s-divider />
+
+          <AnnotatedSection
+            title="Alert thresholds"
+            description="How big a drop triggers an alert, compared with the same weekday over the last 28 days. Lower numbers alert sooner but more often."
+          >
+            <ResponsiveGrid wide="1fr 1fr" breakpoint={420} gap="base">
               {d.pct.map((f) => (
                 <s-number-field
                   key={f.key}
@@ -204,16 +238,44 @@ export default function Settings() {
                 defaultValue={String(d.minSessions)}
                 details="Default 100. Below this, rules do not run."
               />
-            </s-grid>
-          </s-section>
+            </ResponsiveGrid>
+          </AnnotatedSection>
 
-          <s-section heading="Billing and trial">
-            <s-paragraph>
-              {`Current plan: ${d.plan.name} (1 store, ${Number.isFinite(d.plan.adAccounts) ? d.plan.adAccounts : "unlimited"} ad account${d.plan.adAccounts === 1 ? "" : "s"}, ${d.plan.frequency} check${d.plan.isFree ? ", no AI diagnoses" : ""}).`}
-              {d.plan.isFree ? " Start a 7-day trial of any paid plan to unlock more." : ""}
-            </s-paragraph>
-            <s-button href="/app/plans">Choose a plan</s-button>
-          </s-section>
+          <s-divider />
+
+          <AnnotatedSection
+            title="AI model"
+            description="The model that will write diagnoses and fix steps in Phase 2. Checks never depend on it."
+          >
+            <s-choice-list name="aiProvider" label="Model provider" values={[d.aiProvider]}>
+              <s-choice value="claude">Claude</s-choice>
+              <s-choice value="chatgpt">ChatGPT</s-choice>
+            </s-choice-list>
+          </AnnotatedSection>
+
+          <s-divider />
+
+          <AnnotatedSection
+            title="Plan and billing"
+            description="Billed through your Shopify invoice. Every paid plan starts with a 7-day trial, once per store."
+          >
+            <s-stack direction="block" gap="base">
+              <DetailRows
+                rows={[
+                  { label: "Current plan", value: <s-badge tone={d.plan.isFree ? "neutral" : "success"}>{d.plan.name}</s-badge> },
+                  { label: "Stores", value: "1" },
+                  { label: "Ad accounts", value: adAccounts },
+                  { label: "Checks", value: d.plan.frequency === "hourly" ? "Every hour" : "Once a day" },
+                  { label: "AI diagnoses", value: d.plan.ai ? "Included (Phase 2)" : "Not included" },
+                ]}
+              />
+              <s-stack direction="inline" justifyContent="end">
+                <s-button href="/app/plans" variant={d.plan.isFree ? "primary" : "secondary"}>
+                  {d.plan.isFree ? "Start a free trial" : "Change plan"}
+                </s-button>
+              </s-stack>
+            </s-stack>
+          </AnnotatedSection>
 
           <s-stack direction="inline" justifyContent="end">
             <s-button type="submit" variant="primary" {...(saving ? { loading: true } : {})}>

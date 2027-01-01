@@ -1,8 +1,9 @@
+import type React from "react";
 import type { HeadersFunction, LoaderFunctionArgs } from "react-router";
 import { useLoaderData } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import prisma from "../db.server";
-import { KeyValue, timeAgo } from "../components/ui";
+import { DetailRows, ResponsiveGrid, formatDay, timeAgo } from "../components/ui";
 import { AD_PLATFORMS } from "../lib/engine/types";
 import { getPlan } from "../lib/plans";
 import { addDays, toLocalParts } from "../lib/time";
@@ -25,6 +26,9 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     isFree: plan.id === "FREE",
     frequency: plan.checkFrequency === "hourly" ? "Hourly" : "Daily",
     adAccounts: `${connected} / ${Number.isFinite(plan.maxAdAccounts) ? plan.maxAdAccounts : "Unlimited"}`,
+    adConnected: connected,
+    adMax: Number.isFinite(plan.maxAdAccounts) ? plan.maxAdAccounts : null,
+    historyDays: plan.activityHistoryDays,
     baselineDays: days,
     baselineReady: days >= 21,
     lastCheckAt: shop.lastCheckAt?.toISOString() ?? null,
@@ -36,66 +40,135 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   };
 };
 
+function StatCard({
+  label,
+  value,
+  hint,
+  children,
+}: {
+  label: string;
+  value: string;
+  hint: string;
+  children?: React.ReactNode;
+}) {
+  return (
+    <s-section accessibilityLabel={label}>
+      <s-stack direction="block" gap="small-200">
+        <s-text color="subdued">{label}</s-text>
+        <s-heading fontSize="large-100" accessibilityRole="none">
+          {value}
+        </s-heading>
+        {children}
+        <s-text color="subdued" fontSize="small">
+          {hint}
+        </s-text>
+      </s-stack>
+    </s-section>
+  );
+}
+
 export default function StorePage() {
   const d = useLoaderData<typeof loader>();
+  const initials = (d.name || d.handle).slice(0, 2).toUpperCase();
   return (
     <s-page heading="Store">
-      <s-stack direction="block" gap="base">
-        <s-section>
-          <s-stack direction="inline" gap="base" alignItems="center" justifyContent="space-between">
-            <s-stack direction="block" gap="small-100">
-              <s-heading>{d.domain}</s-heading>
-              <s-text color="subdued">Installed through Shopify. Signed in with your Shopify admin account.</s-text>
+      <s-stack direction="block" gap="large">
+        <s-section accessibilityLabel="Connected store">
+          <s-grid gridTemplateColumns="auto 1fr auto" gap="base" alignItems="center">
+            <s-avatar initials={initials} size="large" alt={d.name || d.domain} />
+            <s-stack direction="block" gap="small-400">
+              <s-heading>{d.name || d.domain}</s-heading>
+              <s-text color="subdued">{`${d.domain} · Signed in with your Shopify admin account`}</s-text>
             </s-stack>
-            <s-badge tone="success">Connected</s-badge>
-          </s-stack>
-        </s-section>
-
-        <s-grid gridTemplateColumns="repeat(4, 1fr)" gap="base">
-          <s-box padding="base" borderWidth="base" borderRadius="large">
-            <KeyValue
-              label="Plan"
-              value={d.plan}
-              hint={d.isFree ? "Start a 7-day trial to unlock more" : undefined}
-            />
-          </s-box>
-          <s-box padding="base" borderWidth="base" borderRadius="large">
-            <KeyValue
-              label="Baseline"
-              value={`${d.baselineDays} / 28 days`}
-              hint={d.baselineReady ? "Alerts are active" : `Funnel alerts start around ${d.readyOn}`}
-            />
-          </s-box>
-          <s-box padding="base" borderWidth="base" borderRadius="large">
-            <KeyValue
-              label="Last check"
-              value={timeAgo(d.lastCheckAt, d.nowIso)}
-              hint="Hourly on Starter and above, daily on Free"
-            />
-          </s-box>
-          <s-box padding="base" borderWidth="base" borderRadius="large">
-            <KeyValue label="Ad accounts" value={d.adAccounts} hint={`${d.plan} plan limit`} />
-          </s-box>
-        </s-grid>
-
-        <s-section heading="Store details">
-          <s-grid gridTemplateColumns="repeat(2, 1fr)" gap="base">
-            <KeyValue label="Currency" value={d.currency} />
-            <KeyValue label="Time zone" value={d.timezone} />
-            <KeyValue label="Installed" value={d.installedAt} />
-            <KeyValue label="Activity history kept" value="3 days on Free, 7 on Starter, 30 on Growth and Agency" />
+            <s-badge tone="success" icon="check-circle">
+              Connected
+            </s-badge>
           </s-grid>
         </s-section>
 
-        <s-section heading="Remove the app">
-          <s-paragraph>
-            Uninstall Anomaly Tracker from your Shopify admin. Alerts stop at once, and your data is deleted once
-            Shopify confirms the removal.
-          </s-paragraph>
-          <s-button href={`https://admin.shopify.com/store/${d.handle}/settings/apps`} target="_top" tone="critical">
-            Uninstall in Shopify
-          </s-button>
-        </s-section>
+        <ResponsiveGrid wide="1fr 1fr 1fr 1fr" narrow="1fr 1fr" breakpoint={760}>
+          <StatCard
+            label="Plan"
+            value={d.plan}
+            hint={d.isFree ? "Start a 7-day trial to unlock hourly checks" : `${d.frequency} checks included`}
+          >
+            <s-link href="/app/plans">{d.isFree ? "Compare plans" : "Change plan"}</s-link>
+          </StatCard>
+          <StatCard
+            label="Baseline"
+            value={`${d.baselineDays} / 28 days`}
+            hint={d.baselineReady ? "Funnel alerts are active" : `Funnel alerts start around ${formatDay(d.readyOn)}`}
+          >
+            <s-progress
+              value={d.baselineDays}
+              max={28}
+              tone={d.baselineReady ? "success" : "info"}
+              accessibilityLabel={`${d.baselineDays} of 28 baseline days collected`}
+            />
+          </StatCard>
+          <StatCard
+            label="Last check"
+            value={timeAgo(d.lastCheckAt, d.nowIso)}
+            hint="Hourly on Starter and above, daily on Free"
+          />
+          <StatCard label="Ad accounts" value={d.adAccounts} hint={`${d.plan} plan limit`}>
+            {d.adMax ? (
+              <s-progress
+                value={Math.min(d.adConnected, d.adMax)}
+                max={d.adMax}
+                tone={d.adConnected >= d.adMax ? "warning" : "info"}
+                accessibilityLabel={`${d.adConnected} of ${d.adMax} ad accounts connected`}
+              />
+            ) : null}
+          </StatCard>
+        </ResponsiveGrid>
+
+        <ResponsiveGrid wide="3fr 2fr" breakpoint={760} gap="base" alignItems="start">
+          <s-section heading="Store details">
+            <DetailRows
+              rows={[
+                { label: "Store name", value: d.name || "—" },
+                { label: "Currency", value: d.currency },
+                { label: "Time zone", value: d.timezone },
+                { label: "Installed", value: formatDay(d.installedAt) },
+                { label: "Activity history kept", value: `${d.historyDays} days on ${d.plan}` },
+              ]}
+            />
+          </s-section>
+
+          <s-section heading="Your data">
+            <s-stack direction="block" gap="base">
+              <s-grid gridTemplateColumns="auto 1fr" gap="small-200" alignItems="start">
+                <s-icon type="shield-check-mark" tone="success" size="small" />
+                <s-text color="subdued">
+                  Phase 1 is read-only. Anomaly Tracker never edits your store, ads or pixels.
+                </s-text>
+              </s-grid>
+              <s-grid gridTemplateColumns="auto 1fr" gap="small-200" alignItems="start">
+                <s-icon type="lock" color="subdued" size="small" />
+                <s-text color="subdued">
+                  History is kept 3 days on Free, 7 on Starter and 30 on Growth and Agency.
+                </s-text>
+              </s-grid>
+              <s-divider />
+              <s-stack direction="block" gap="small-200">
+                <s-text type="strong">Remove the app</s-text>
+                <s-text color="subdued">
+                  Alerts stop at once, and your data is deleted once Shopify confirms the removal.
+                </s-text>
+                <s-box paddingBlockStart="small-200">
+                  <s-button
+                    href={`https://admin.shopify.com/store/${d.handle}/settings/apps`}
+                    target="_top"
+                    tone="critical"
+                  >
+                    Uninstall in Shopify
+                  </s-button>
+                </s-box>
+              </s-stack>
+            </s-stack>
+          </s-section>
+        </ResponsiveGrid>
       </s-stack>
     </s-page>
   );

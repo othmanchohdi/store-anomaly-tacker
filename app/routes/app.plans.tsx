@@ -7,6 +7,7 @@ import { BILLING_IS_TEST } from "../shopify.server";
 import { requireShop } from "../services/context.server";
 import { syncPlan } from "../services/billing.server";
 import { adminAppUrl } from "../lib/alert-message";
+import { FeatureLine, ResponsiveGrid } from "../components/ui";
 
 const FEATURES: Record<PlanId, string[]> = {
   FREE: ["1 Shopify store", "1 ad account", "Daily check", "Email alerts", "3 days of activity history", "No AI diagnoses or fix steps"],
@@ -49,50 +50,112 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   });
 };
 
+const TAGLINES: Record<PlanId, string> = {
+  FREE: "A daily check for one store",
+  STARTER: "Hourly checks for growing stores",
+  GROWTH: "Slack alerts and AI diagnoses",
+  AGENCY: "Unlimited ad accounts and priority support",
+};
+
+const isNegative = (f: string) => f.startsWith("No ");
+
 export default function Plans() {
   const d = useLoaderData<typeof loader>();
   const fetcher = useFetcher<{ ok?: string; error?: string }>();
+  const choosing = fetcher.state !== "idle" ? String(fetcher.formData?.get("plan") ?? "") : "";
   return (
     <s-page heading="Plans">
-      <s-stack direction="block" gap="base">
-        <s-banner tone="info">Proposed prices, not final. Prices in USD, shown before tax. Every plan covers one Shopify store.</s-banner>
-        {fetcher.data?.ok ? <s-banner tone="success">{fetcher.data.ok}</s-banner> : null}
+      <s-stack direction="block" gap="large">
+        <s-text color="subdued">Every plan covers one Shopify store and is billed through your Shopify invoice.</s-text>
+        {fetcher.data?.ok ? (
+          <s-banner tone="success" dismissible>
+            {fetcher.data.ok}
+          </s-banner>
+        ) : null}
         {fetcher.data?.error ? <s-banner tone="critical">{fetcher.data.error}</s-banner> : null}
-        <s-grid gridTemplateColumns="repeat(4, 1fr)" gap="base">
+
+        <ResponsiveGrid wide="1fr 1fr 1fr 1fr" narrow="1fr" breakpoint={860} alignItems="stretch">
           {d.plans.map((p) => {
             const current = p.id === d.current;
+            const featured = p.id === "GROWTH";
+            const price = "$" + String(p.priceUsd);
             return (
-              <s-box key={p.id} padding="base" borderWidth="base" borderRadius="large">
-                <s-stack direction="block" gap="small-200">
-                  <s-stack direction="inline" gap="small-200" alignItems="center">
-                    <s-heading>{p.name}</s-heading>
-                    {p.id === "GROWTH" ? <s-badge tone="info">Most chosen</s-badge> : null}
-                    {current ? <s-badge tone="success">Current</s-badge> : null}
+              <s-box
+                key={p.id}
+                background="base"
+                padding="base"
+                borderRadius="large"
+                borderWidth={featured ? "large" : "base"}
+                borderColor={featured ? "strong" : "base"}
+              >
+                <s-stack direction="block" gap="base">
+                  <s-stack direction="block" gap="small-200">
+                    <s-stack direction="inline" gap="small-200" alignItems="center">
+                      <s-heading>{p.name}</s-heading>
+                      {current ? (
+                        <s-badge tone="success">Current plan</s-badge>
+                      ) : featured ? (
+                        <s-badge tone="info">Most chosen</s-badge>
+                      ) : null}
+                    </s-stack>
+                    <s-text color="subdued">{TAGLINES[p.id]}</s-text>
                   </s-stack>
-                  <s-text type="strong">{p.priceUsd === 0 ? "$0" : `$${p.priceUsd} / month`}</s-text>
-                  <s-unordered-list>
-                    {p.features.map((f) => (
-                      <s-list-item key={f}>{f}</s-list-item>
-                    ))}
-                  </s-unordered-list>
-                  {current ? null : (
+                  <s-stack direction="inline" gap="small-300" alignItems="baseline">
+                    <s-heading fontSize="large-300" accessibilityRole="none">
+                      {price}
+                    </s-heading>
+                    <s-text color="subdued">{p.priceUsd === 0 ? "forever" : "/ month"}</s-text>
+                  </s-stack>
+                  {current ? (
+                    <s-button disabled inlineSize="fill">
+                      Your current plan
+                    </s-button>
+                  ) : (
                     <s-button
-                      variant={p.id === "GROWTH" ? "primary" : "secondary"}
+                      inlineSize="fill"
+                      variant={featured ? "primary" : "secondary"}
                       onClick={() => fetcher.submit({ plan: p.id }, { method: "post" })}
+                      {...(choosing === p.id ? { loading: true } : {})}
                     >
                       {p.id === "FREE" ? "Switch to Free" : d.trialAvailable ? "Start 7-day free trial" : `Choose ${p.name}`}
                     </s-button>
                   )}
+                  <s-divider />
+                  <s-stack direction="block" gap="small-200">
+                    {p.features.map((f) => (
+                      <FeatureLine key={f} included={!isNegative(f)}>
+                        {f}
+                      </FeatureLine>
+                    ))}
+                  </s-stack>
                 </s-stack>
               </s-box>
             );
           })}
-        </s-grid>
-        <s-section heading="Trial and limits">
-          <s-paragraph>
-            Each paid plan starts with a 7-day trial, once per store. Trials include the limits of the plan you choose.
-            After the trial, Shopify bills the plan monthly through your Shopify invoice unless you switch to Free.
-          </s-paragraph>
+        </ResponsiveGrid>
+
+        <s-section heading="Trial and billing">
+          <ResponsiveGrid wide="1fr 1fr 1fr" breakpoint={720} gap="large">
+            <s-stack direction="block" gap="small-200">
+              <s-icon type="calendar" color="subdued" />
+              <s-text type="strong">7-day free trial</s-text>
+              <s-text color="subdued">
+                Each paid plan starts with a trial, once per store. Trials include the limits of the plan you choose.
+              </s-text>
+            </s-stack>
+            <s-stack direction="block" gap="small-200">
+              <s-icon type="receipt" color="subdued" />
+              <s-text type="strong">Billed by Shopify</s-text>
+              <s-text color="subdued">
+                After the trial, Shopify bills the plan monthly on your Shopify invoice unless you switch to Free.
+              </s-text>
+            </s-stack>
+            <s-stack direction="block" gap="small-200">
+              <s-icon type="info" color="subdued" />
+              <s-text type="strong">Prices are proposed</s-text>
+              <s-text color="subdued">Prices in USD, shown before tax, and not final yet.</s-text>
+            </s-stack>
+          </ResponsiveGrid>
         </s-section>
       </s-stack>
     </s-page>

@@ -2,7 +2,7 @@ import type { HeadersFunction, LoaderFunctionArgs } from "react-router";
 import { useLoaderData } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import prisma from "../db.server";
-import { MetricCard, formatCount } from "../components/ui";
+import { EmptyBlock, MetricCard, ResponsiveGrid, formatCount, formatDay } from "../components/ui";
 import { SOURCE_LABELS } from "../lib/engine/copy";
 import { evaluationsOf, skipNote } from "../lib/summary";
 import { addDays, toLocalParts } from "../lib/time";
@@ -46,6 +46,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   };
   return {
     domain: shop.domain,
+    pixelLive: !!shop.webPixelId,
+    platformsConnected: PLATFORMS.filter((p) => connected.has(p)).length,
     date: yesterday,
     cards,
     headers: sources.map((s) => (s === "shopify" ? "Shopify" : SOURCE_LABELS[s])),
@@ -56,49 +58,118 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   };
 };
 
+const EVENT_LABELS: Record<string, { label: string; hint: string }> = {
+  purchase: { label: "Purchases", hint: "Shopify: orders" },
+  add_to_cart: { label: "Add to cart", hint: "Shopify: sessions with an add to cart" },
+  begin_checkout: { label: "Checkout started", hint: "Shopify: sessions that reached checkout" },
+};
+
 export default function Pixels() {
   const d = useLoaderData<typeof loader>();
   return (
     <s-page heading="Pixels and events">
-      <s-stack direction="block" gap="base">
-        <s-text color="subdued">{d.domain}</s-text>
-        {d.cards.length === 0 ? (
-          <s-banner tone="info" heading="No ad platforms connected">
-            <s-paragraph>
-              Connect GA4, Meta, Google Ads or TikTok in <s-link href="/app/connections">Connections</s-link> to check
-              that their purchase events keep up with your Shopify orders.
-            </s-paragraph>
-          </s-banner>
-        ) : (
-          <s-grid gridTemplateColumns="repeat(4, 1fr)" gap="base">
-            {d.cards.map((c) => (
-              <MetricCard key={c.label} {...c} />
-            ))}
+      <s-button slot="secondary-actions" href="/app/connections">
+        Manage connections
+      </s-button>
+      <s-stack direction="block" gap="large">
+        <s-text color="subdued">
+          Checks that each platform's purchase events keep up with your Shopify orders, so a broken pixel shows up before
+          it costs you ad spend.
+        </s-text>
+
+        <s-section accessibilityLabel="App pixel">
+          <s-grid gridTemplateColumns="auto 1fr auto" gap="base" alignItems="center">
+            <s-icon type={d.pixelLive ? "check-circle-filled" : "alert-circle"} tone={d.pixelLive ? "success" : "warning"} />
+            <s-stack direction="block" gap="small-400">
+              <s-text type="strong">Anomaly Tracker app pixel</s-text>
+              <s-text color="subdued">
+                {d.pixelLive
+                  ? "Counting sessions, add to cart, checkout starts and purchases. No customer details."
+                  : "Not connected yet. Funnel checks and Shopify event counts need it."}
+              </s-text>
+            </s-stack>
+            {d.pixelLive ? (
+              <s-badge tone="success">Live</s-badge>
+            ) : (
+              <s-button variant="primary" href="/app">
+                Set up on Overview
+              </s-button>
+            )}
           </s-grid>
+        </s-section>
+
+        {d.cards.length === 0 ? (
+          <s-section heading="Platform health">
+            <EmptyBlock
+              icon="connect"
+              heading="No ad platforms connected"
+              action={
+                <s-button variant="primary" href="/app/connections">
+                  Connect a platform
+                </s-button>
+              }
+            >
+              Connect GA4, Meta, Google Ads or TikTok to check that their purchase events keep up with your Shopify
+              orders.
+            </EmptyBlock>
+          </s-section>
+        ) : (
+          <s-stack direction="block" gap="base">
+            <s-stack direction="block" gap="small-300">
+              <s-heading>Platform health</s-heading>
+              <s-text color="subdued">{`Purchases reported yesterday, ${formatDay(d.date)}, compared with each platform's baseline.`}</s-text>
+            </s-stack>
+            <ResponsiveGrid
+              wide={d.cards.length >= 4 ? "1fr 1fr 1fr 1fr" : d.cards.length === 3 ? "1fr 1fr 1fr" : "1fr 1fr"}
+              narrow="1fr"
+              breakpoint={640}
+            >
+              {d.cards.map((c) => (
+                <MetricCard key={c.label} {...c} icon="data-presentation" />
+              ))}
+            </ResponsiveGrid>
+          </s-stack>
         )}
-        <s-section heading={`Events by source · ${d.date}`}>
-          <s-table>
-            <s-table-header-row>
-              <s-table-header>Event</s-table-header>
-              {d.headers.map((h) => (
-                <s-table-header key={h}>{h}</s-table-header>
-              ))}
-            </s-table-header-row>
-            <s-table-body>
-              {d.rows.map((r) => (
-                <s-table-row key={r.event}>
-                  <s-table-cell>{r.event}</s-table-cell>
-                  {r.values.map((v, i) => (
-                    <s-table-cell key={i}>{v === null ? "—" : formatCount(v)}</s-table-cell>
-                  ))}
-                </s-table-row>
-              ))}
-            </s-table-body>
-          </s-table>
-          <s-paragraph color="subdued">
-            A dash means the source does not send that event. Shopify purchases are orders; Shopify add to cart and
-            checkout are sessions counted by the app pixel.
-          </s-paragraph>
+
+        <s-section heading="Events by source">
+          <s-stack direction="block" gap="base">
+            <s-text color="subdued">{`Yesterday, ${formatDay(d.date)}.`}</s-text>
+            <s-table>
+              <s-table-header-row>
+                <s-table-header listSlot="primary">Event</s-table-header>
+                {d.headers.map((h) => (
+                  <s-table-header key={h} format="numeric">
+                    {h}
+                  </s-table-header>
+                ))}
+              </s-table-header-row>
+              <s-table-body>
+                {d.rows.map((r) => (
+                  <s-table-row key={r.event}>
+                    <s-table-cell>
+                      <s-stack direction="block" gap="small-500">
+                        <s-text type="strong">{EVENT_LABELS[r.event]?.label ?? r.event}</s-text>
+                        <s-text color="subdued" fontSize="small">
+                          {EVENT_LABELS[r.event]?.hint ?? ""}
+                        </s-text>
+                      </s-stack>
+                    </s-table-cell>
+                    {r.values.map((v, i) => (
+                      <s-table-cell key={i}>
+                        <s-text fontVariantNumeric="tabular-nums" color={v === null ? "subdued" : "base"}>
+                          {v === null ? "—" : formatCount(v)}
+                        </s-text>
+                      </s-table-cell>
+                    ))}
+                  </s-table-row>
+                ))}
+              </s-table-body>
+            </s-table>
+            <s-text color="subdued" fontSize="small">
+              A dash means the source does not send that event. Shopify add to cart and checkout are sessions counted by
+              the app pixel.
+            </s-text>
+          </s-stack>
         </s-section>
       </s-stack>
     </s-page>

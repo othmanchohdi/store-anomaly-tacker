@@ -1,9 +1,10 @@
+import type React from "react";
 import { useEffect } from "react";
 import type { ActionFunctionArgs, HeadersFunction, LoaderFunctionArgs } from "react-router";
 import { Form, useActionData, useFetcher, useLoaderData } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import prisma from "../db.server";
-import { timeAgo } from "../components/ui";
+import { ResponsiveGrid, timeAgo, type IconType } from "../components/ui";
 import { AD_PLATFORMS } from "../lib/engine/types";
 import { requireShop } from "../services/context.server";
 import {
@@ -102,11 +103,75 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 
 type ActionData = { redirectTo?: string; ok?: string; error?: string };
 
+const PLATFORM_ICONS: Record<string, IconType> = {
+  ga4: "chart-line",
+  google_ads: "target",
+  meta: "data-presentation",
+  tiktok: "play-circle",
+};
+
+function IconTile({ icon }: { icon: IconType }) {
+  return (
+    <s-box background="subdued" borderRadius="base" padding="small-200">
+      <s-icon type={icon} />
+    </s-box>
+  );
+}
+
+function SourceRow({
+  icon,
+  title,
+  badge,
+  description,
+  status,
+  error,
+  actions,
+}: {
+  icon: IconType;
+  title: string;
+  badge: React.ReactNode;
+  description: string;
+  status?: React.ReactNode;
+  error?: string | null;
+  actions?: React.ReactNode;
+}) {
+  return (
+    <s-grid gridTemplateColumns="auto 1fr auto" gap="base" alignItems="center">
+      <IconTile icon={icon} />
+      <s-stack direction="block" gap="small-400">
+        <s-stack direction="inline" gap="small-200" alignItems="center">
+          <s-text type="strong">{title}</s-text>
+          {badge}
+        </s-stack>
+        <s-text color="subdued">{description}</s-text>
+        {status ? (
+          <s-text color="subdued" fontSize="small">
+            {status}
+          </s-text>
+        ) : null}
+        {error ? (
+          <s-text tone="critical" fontSize="small">
+            {error}
+          </s-text>
+        ) : null}
+      </s-stack>
+      {actions ? (
+        <s-stack direction="inline" gap="small-200" alignItems="center" justifyContent="end">
+          {actions}
+        </s-stack>
+      ) : (
+        <span />
+      )}
+    </s-grid>
+  );
+}
+
 export default function Connections() {
   const d = useLoaderData<typeof loader>();
   const fetcher = useFetcher<ActionData>();
   const selected = useActionData<ActionData>();
   const result = fetcher.data ?? selected;
+  const busyWith = fetcher.state !== "idle" ? `${fetcher.formData?.get("intent")}:${fetcher.formData?.get("provider")}` : "";
 
   // Ad platforms refuse to show their approval screen inside Shopify admin,
   // so it opens in the top-level window and returns here afterwards.
@@ -115,19 +180,27 @@ export default function Connections() {
   }, [fetcher.data?.redirectTo]);
 
   const act = (intent: string, provider: string) => fetcher.submit({ intent, provider }, { method: "post" });
+  const loadingFor = (intent: string, provider: string) =>
+    busyWith === `${intent}:${provider}` ? { loading: true } : {};
+  const connectedCount = d.platforms.filter((p) => p.status === "connected").length;
 
   return (
     <s-page heading="Connections">
-      <s-stack direction="block" gap="base">
-        <s-text color="subdued">{d.domain}</s-text>
-        <s-paragraph>
-          There is no separate Anomaly Tracker login. You use your Shopify admin account, and each ad platform asks you
-          to approve read-only access on its own authorization screen (OAuth). Anomaly Tracker never sees or stores your
-          passwords. Phase 1 never edits your ads, pixels or store data, and you can disconnect any account at any time.
-        </s-paragraph>
+      <s-stack direction="block" gap="large">
+        <s-text color="subdued">
+          {`${connectedCount} of ${d.platforms.length} platforms connected · ${d.domain}`}
+        </s-text>
 
-        {d.connectedNote ? <s-banner tone="success">Connected. The first data sync has started.</s-banner> : null}
-        {result?.ok ? <s-banner tone="success">{result.ok}</s-banner> : null}
+        {d.connectedNote ? (
+          <s-banner tone="success" dismissible>
+            Connected. The first data sync has started.
+          </s-banner>
+        ) : null}
+        {result?.ok ? (
+          <s-banner tone="success" dismissible>
+            {result.ok}
+          </s-banner>
+        ) : null}
         {result?.error ? <s-banner tone="critical">{result.error}</s-banner> : null}
 
         {d.choose ? (
@@ -148,83 +221,165 @@ export default function Connections() {
                       </s-option>
                     ))}
                   </s-select>
-                  <s-button type="submit" variant="primary">
-                    Use this account
-                  </s-button>
+                  <s-stack direction="inline" justifyContent="end">
+                    <s-button type="submit" variant="primary">
+                      Use this account
+                    </s-button>
+                  </s-stack>
                 </s-stack>
               </Form>
             )}
           </s-section>
         ) : null}
 
-        <s-section heading="Shopify">
-          <s-stack direction="inline" justifyContent="space-between" alignItems="center">
-            <s-stack direction="block" gap="small-100">
-              <s-text type="strong">Shopify</s-text>
-              <s-text color="subdued">Orders and funnel events</s-text>
-              <s-text color="subdued">Phase 1 · Last sync {timeAgo(d.shopifyLastSync, d.nowIso)}</s-text>
-            </s-stack>
-            <s-badge tone="success">Connected</s-badge>
+        <s-section heading="Data sources">
+          <s-stack direction="block" gap="base">
+            <SourceRow
+              icon="store"
+              title="Shopify"
+              badge={<s-badge tone="success">Connected</s-badge>}
+              description="Orders and funnel events"
+              status={`Last sync ${timeAgo(d.shopifyLastSync, d.nowIso)}`}
+            />
+
+            {d.platforms.map((p) => {
+              const linked = p.status === "connected" || p.status === "error" || p.status === "pending";
+              const menuId = `menu-${p.id}`;
+              const modalId = `disconnect-${p.id}`;
+              const badge =
+                p.status === "connected" ? (
+                  <s-badge tone="success">Connected</s-badge>
+                ) : p.status === "pending" ? (
+                  <s-badge tone="caution">Pending</s-badge>
+                ) : p.status === "error" ? (
+                  <s-badge tone="critical">Needs reconnecting</s-badge>
+                ) : !p.configured ? (
+                  <s-badge tone="neutral">Not available yet</s-badge>
+                ) : null;
+              const status =
+                p.status === "connected"
+                  ? `${p.accountName ? `${p.accountName} · ` : ""}Last sync ${timeAgo(p.lastSync, d.nowIso)}`
+                  : p.status === "pending"
+                    ? "Choose an account above to finish connecting."
+                    : p.status === "error"
+                      ? undefined
+                      : "Read-only access. You can disconnect at any time.";
+              return (
+                <s-stack key={p.id} direction="block" gap="base">
+                  <s-divider />
+                  <SourceRow
+                    icon={PLATFORM_ICONS[p.id] ?? "connect"}
+                    title={p.label}
+                    badge={badge}
+                    description={p.description}
+                    status={status}
+                    error={p.lastError}
+                    actions={
+                      linked ? (
+                        <>
+                          {p.status === "connected" ? (
+                            <s-button icon="refresh" onClick={() => act("sync", p.id)} {...loadingFor("sync", p.id)}>
+                              Sync now
+                            </s-button>
+                          ) : (
+                            <s-button
+                              variant="primary"
+                              onClick={() => act("connect", p.id)}
+                              {...loadingFor("connect", p.id)}
+                            >
+                              Reconnect
+                            </s-button>
+                          )}
+                          <s-button
+                            icon="menu-horizontal"
+                            accessibilityLabel={`More actions for ${p.label}`}
+                            commandFor={menuId}
+                          />
+                          <s-menu id={menuId} accessibilityLabel={`${p.label} actions`}>
+                            {p.status === "connected" ? (
+                              <s-button icon="connect" onClick={() => act("connect", p.id)}>
+                                Reconnect
+                              </s-button>
+                            ) : null}
+                            {p.status === "connected" ? (
+                              <s-button icon="external" href={p.revokeUrl} target="_blank">
+                                Manage access on the platform
+                              </s-button>
+                            ) : null}
+                            <s-button icon="delete" tone="critical" commandFor={modalId} command="--show">
+                              Disconnect
+                            </s-button>
+                          </s-menu>
+                          <s-modal id={modalId} heading={`Disconnect ${p.label}?`}>
+                            <s-paragraph>
+                              Anomaly Tracker stops reading this account and removes its data. Alerts that compare it
+                              with Shopify stop too. You can connect it again at any time.
+                            </s-paragraph>
+                            <s-button
+                              slot="primary-action"
+                              variant="primary"
+                              tone="critical"
+                              commandFor={modalId}
+                              command="--hide"
+                              onClick={() => act("disconnect", p.id)}
+                            >
+                              Disconnect
+                            </s-button>
+                            <s-button slot="secondary-actions" commandFor={modalId} command="--hide">
+                              Cancel
+                            </s-button>
+                          </s-modal>
+                        </>
+                      ) : (
+                        <s-button
+                          variant="primary"
+                          {...(!p.configured ? { disabled: true } : {})}
+                          onClick={() => act("connect", p.id)}
+                          {...loadingFor("connect", p.id)}
+                        >
+                          {p.id === "meta" ? "Connect with Meta" : p.id === "tiktok" ? "Connect with TikTok" : "Connect with Google"}
+                        </s-button>
+                      )
+                    }
+                  />
+                </s-stack>
+              );
+            })}
+
+            <s-divider />
+            <SourceRow
+              icon="search"
+              title="Google Search Console"
+              badge={<s-badge tone="neutral">Phase 2</s-badge>}
+              description="Organic clicks and impressions for SEO alerts"
+            />
           </s-stack>
         </s-section>
 
-        {d.platforms.map((p) => (
-          <s-section key={p.id} heading={p.label}>
-            <s-stack direction="inline" justifyContent="space-between" alignItems="center" gap="base">
-              <s-stack direction="block" gap="small-100">
-                <s-text color="subdued">{p.description}</s-text>
-                <s-text color="subdued">
-                  {p.status === "connected"
-                    ? `Phase 1 · ${p.accountName ?? ""} · Last sync ${timeAgo(p.lastSync, d.nowIso)}`
-                    : p.status === "pending"
-                      ? "Phase 1 · Choose an account above"
-                      : !p.configured
-                        ? "Phase 1 · Not available yet"
-                        : "Phase 1 · Not connected"}
-                </s-text>
-                {p.lastError ? <s-text tone="critical">{p.lastError}</s-text> : null}
-              </s-stack>
-              <s-stack direction="inline" gap="small-200" alignItems="center">
-                <s-badge
-                  tone={p.status === "connected" ? "success" : p.status === "error" ? "critical" : "neutral"}
-                >
-                  {p.status === "connected"
-                    ? "Connected"
-                    : p.status === "pending"
-                      ? "Pending"
-                      : p.status === "error"
-                        ? "Needs reconnecting"
-                        : "Not connected"}
-                </s-badge>
-                {p.status === "connected" || p.status === "error" || p.status === "pending" ? (
-                  <>
-                    <s-button onClick={() => act("connect", p.id)}>Reconnect</s-button>
-                    {p.status === "connected" ? <s-button onClick={() => act("sync", p.id)}>Sync now</s-button> : null}
-                    <s-button tone="critical" onClick={() => act("disconnect", p.id)}>
-                      Disconnect
-                    </s-button>
-                  </>
-                ) : (
-                  <s-button variant="primary" disabled={!p.configured} onClick={() => act("connect", p.id)}>
-                    {p.id === "meta" ? "Connect with Meta" : p.id === "tiktok" ? "Connect with TikTok" : "Connect with Google"}
-                  </s-button>
-                )}
-              </s-stack>
+        <s-section heading="How connections work">
+          <ResponsiveGrid wide="1fr 1fr 1fr" breakpoint={720} gap="large">
+            <s-stack direction="block" gap="small-200">
+              <s-icon type="lock" color="subdued" />
+              <s-text type="strong">No extra login</s-text>
+              <s-text color="subdued">
+                You use your Shopify admin account. Each platform asks you to approve access on its own screen (OAuth).
+              </s-text>
             </s-stack>
-            {p.status === "connected" ? (
-              <s-paragraph color="subdued">
-                Disconnecting removes the access and this platform's data from Anomaly Tracker. You can also remove the
-                app's access on the platform itself: <s-link href={p.revokeUrl} target="_blank">manage access</s-link>.
-              </s-paragraph>
-            ) : null}
-          </s-section>
-        ))}
-
-        <s-section heading="Google Search Console">
-          <s-stack direction="inline" justifyContent="space-between" alignItems="center">
-            <s-text color="subdued">Organic clicks and impressions for SEO alerts · Phase 2</s-text>
-            <s-badge tone="neutral">Planned</s-badge>
-          </s-stack>
+            <s-stack direction="block" gap="small-200">
+              <s-icon type="shield-check-mark" color="subdued" />
+              <s-text type="strong">Read-only</s-text>
+              <s-text color="subdued">
+                Phase 1 never edits your ads, pixels or store data, and never sees or stores your passwords.
+              </s-text>
+            </s-stack>
+            <s-stack direction="block" gap="small-200">
+              <s-icon type="x-circle" color="subdued" />
+              <s-text type="strong">Disconnect any time</s-text>
+              <s-text color="subdued">
+                Disconnecting removes the access and that platform's data from Anomaly Tracker.
+              </s-text>
+            </s-stack>
+          </ResponsiveGrid>
         </s-section>
       </s-stack>
     </s-page>
