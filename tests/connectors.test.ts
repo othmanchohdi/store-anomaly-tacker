@@ -394,7 +394,7 @@ describe("Google Search Console", () => {
     expect(searchConsole.autoSelect!(sites, { domain: "store.myshopify.com", storefrontDomain: "www.store.com" })?.id).toBe(
       "sc-domain:store.com",
     );
-    expect(matchSearchConsoleSite(sites.slice(0, 1), ["store.com"])?.id).toBe("https://www.store.com/");
+    expect(matchSearchConsoleSite(sites.filter((s) => !s.id.startsWith("sc-domain:")), ["store.com"])?.id).toBe("https://www.store.com/");
     expect(matchSearchConsoleSite(sites, ["nothing.com", ""])).toBeNull();
     expect(matchSearchConsoleSite(sites, [])).toBeNull();
   });
