@@ -52,9 +52,12 @@ Every threshold can be changed per store in Settings (the ratio band and steady 
 
 ## 3. Database (you)
 
-1. Create a Postgres database (Neon or Supabase). Copy two connection strings:
-   - `DATABASE_URL`: the **pooled** connection (with `pgbouncer=true` on Neon).
-   - `DIRECT_URL`: the **direct** connection, used for migrations.
+1. Either of these works:
+   - **Vercel's Prisma Postgres integration** (Vercel > Project > Storage). Nothing to copy: it creates `<PREFIX>_DATABASE_URL` (direct) and `<PREFIX>_DATABASE_URL_POOLED` (pooled), and the app maps them onto `DATABASE_URL` / `DIRECT_URL` itself (`app/lib/db-env.js`, adding `pgbouncer=true` to the pooled one). If the project ever has more than one such prefix, set `DATABASE_ENV_PREFIX` to the one to use. Connect it to every environment you deploy (Production, and Preview if you use preview builds).
+   - **Neon, Supabase or any Postgres.** Set two variables yourself:
+     - `DATABASE_URL`: the **pooled** connection (with `pgbouncer=true` on Neon).
+     - `DIRECT_URL`: the **direct** connection, used for migrations.
+   `DATABASE_URL` / `DIRECT_URL`, when set, always win over the integration's variables.
 2. Migrations run automatically on each Vercel build (`npm run vercel-build` runs `prisma migrate deploy`). To run them by hand: `npx prisma migrate deploy`.
 
 ## 4. Vercel project and environment variables (you)
@@ -68,8 +71,8 @@ Every threshold can be changed per store in Settings (the ratio band and steady 
 | `SHOPIFY_API_SECRET` | Yes | Client secret |
 | `SHOPIFY_APP_URL` | Yes | Your Vercel URL, e.g. `https://store-anomaly-tacker.vercel.app` |
 | `SCOPES` | Yes | `read_orders,write_pixels,read_customer_events` (must match `shopify.app.toml`) |
-| `DATABASE_URL` | Yes | Pooled Postgres URL |
-| `DIRECT_URL` | Yes | Direct Postgres URL |
+| `DATABASE_URL` | Yes, unless you use the Prisma Postgres integration | Pooled Postgres URL |
+| `DIRECT_URL` | Yes, unless you use the Prisma Postgres integration | Direct Postgres URL |
 | `ENCRYPTION_KEY` | Yes | 32 random bytes, base64: `openssl rand -base64 32`. Encrypts ad tokens and Slack URLs. Never change it after launch, or stored tokens can't be read. |
 | `CRON_SECRET` | Yes | Long random string. Vercel Cron sends it automatically. |
 | `RESEND_API_KEY` | Yes, for email | From Resend |

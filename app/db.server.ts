@@ -1,4 +1,9 @@
 import { PrismaClient } from "@prisma/client";
+import { applyDbEnv } from "./lib/db-env.js";
+
+// Map Vercel's prefixed Prisma Postgres variables onto DATABASE_URL / DIRECT_URL
+// before the client reads them.
+applyDbEnv(process.env);
 
 declare global {
   // eslint-disable-next-line no-var
