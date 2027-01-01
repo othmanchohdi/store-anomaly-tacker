@@ -10,7 +10,7 @@ import { sameWeekdayBaselineDates } from "../app/lib/engine/baseline";
 
 const DETECTED = "2027-01-20T14:00:00.000Z";
 
-function input(over: Partial<DiagnosisInput> & { anomaly?: Partial<DiagnosisInput["anomaly"]> } = {}): DiagnosisInput {
+function input(over: Omit<Partial<DiagnosisInput>, "anomaly"> & { anomaly?: Partial<DiagnosisInput["anomaly"]> } = {}): DiagnosisInput {
   const { anomaly, ...rest } = over;
   return {
     anomaly: {
