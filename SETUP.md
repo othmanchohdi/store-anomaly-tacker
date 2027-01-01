@@ -94,6 +94,8 @@ Every threshold can be changed per store in Settings (the ratio band and steady 
 | `ENABLE_EVENTS_API` | No | `true` to record app installs and updates from the Admin API events feed. Unverified, off by default. |
 | `FIXES_ENABLED` | No | `true` lets stores turn on approved fixes (Phase 3). Off by default: the app only suggests. |
 
+| `EXPO_ACCESS_TOKEN` | No | Phase 5 phone push. Only if you turn on Enhanced push security in Expo (see `mobile/SETUP.md`). |
+
 A platform whose variables are missing shows "Not available yet" on the Connections page; the rest of the app works.
 
 3. Deploy. Check that `https://store-anomaly-tacker.vercel.app/` shows the landing page.
@@ -214,7 +216,11 @@ app/
   lib/               time zones, plans, alert email/Slack builders, pixel payload parser
   services/          database, Shopify, ad-platform, alert and scheduler code (*.server.ts)
   routes/            screens (app.*), webhooks, /api/pixel, /api/cron, /oauth/:provider/callback
+  routes/dashboard*  Phase 4 online dashboard; routes/api.v1.*  Phase 5 read API for the phone app
+  dashboard/         dashboard components, charts and styles (brand look)
 extensions/anomaly-pixel/   the app pixel (web pixel extension)
+mobile/              Phase 5 phone app (Expo), its own package.json and SETUP.md
+docs/PHASE-4-5.md    Phase 4 and 5 architecture and decisions
 prisma/              schema and migrations (PostgreSQL)
 tests/               unit tests + database integration test
 ```

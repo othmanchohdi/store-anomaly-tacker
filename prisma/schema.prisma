@@ -108,6 +108,8 @@ model Shop {
   aiUsage          AiUsage[]
   fixes            Fix[]
   fixLogs          FixLog[]
+  accessCodes      AccessCode[]
+  clientSessions   ClientSession[]
 }
 
 // Hourly counters keyed by the shop's local date and hour.
@@ -192,7 +194,7 @@ model AlertDelivery {
   shopId     String
   anomalyId  String?
   metricKey  String
-  channel    String // email | slack
+  channel    String // email | slack | push
   status     String // sent | failed | skipped
   error      String?
   sentAt     DateTime @default(now())
@@ -359,4 +361,41 @@ model FixLog {
 
   @@index([shopId, at])
   @@index([fixId, at])
+}
+
+// Phase 4-5: one-time codes issued from the embedded app (Shopify admin is the
+// login). "web" codes open the online dashboard; "mobile" codes pair a phone.
+// Only a SHA-256 hash of the code is stored.
+model AccessCode {
+  id        String    @id @default(cuid())
+  shopId    String
+  kind      String // web | mobile
+  codeHash  String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  shop      Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([shopId])
+}
+
+// A signed-in browser (online dashboard) or paired phone (mobile app).
+// The bearer token is random; only its SHA-256 hash is stored. Revoked from the
+// embedded app, or all at once when the store uninstalls.
+model ClientSession {
+  id         String    @id @default(cuid())
+  shopId     String
+  kind       String // web | mobile
+  tokenHash  String    @unique
+  label      String? // device or browser name, as sent by the client
+  platform   String? // ios | android | web
+  pushToken  String? // Expo push token (mobile only)
+  pushAlerts Boolean   @default(true)
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime  @default(now())
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  shop       Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([shopId])
 }

@@ -27,6 +27,7 @@ export default function App() {
         <s-link href="/app/fixes">Fixes</s-link>
         <s-link href="/app/connections">Connections</s-link>
         <s-link href="/app/settings">Settings</s-link>
+        <s-link href="/app/access">Dashboard and phone</s-link>
         <s-link href="/app/plans">Plans</s-link>
       </s-app-nav>
       <Outlet />
