@@ -16,7 +16,7 @@ import {
   type IconType,
 } from "../components/ui";
 import { SOURCE_LABELS } from "../lib/engine/copy";
-import { cardFromEvaluation, evaluationsOf } from "../lib/summary";
+import { cardFromEvaluation, evaluationsOf, pixelStartNote } from "../lib/summary";
 import { addDays, toLocalParts } from "../lib/time";
 import { getPlan } from "../lib/plans";
 import { fixesEnabled } from "../lib/fixes/policy";
@@ -74,6 +74,11 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const byKey = (k: string) => evaluations.find((e) => e.metricKey === k);
 
   const pixelLive = !!shop.webPixelId;
+  const pixelNote = pixelStartNote({
+    firstEventAt: shop.pixelFirstEventAt,
+    coverageFrom: shop.pixelCoverageFrom,
+    today,
+  });
   const status = (needs?: string) => {
     if (!needs) return "Planned";
     if (needs === "pixel") return pixelLive ? "Live" : "Pixel not connected";
@@ -104,9 +109,9 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     criticalCount,
     today,
     cards: [
-      cardFromEvaluation("Add-to-cart rate", byKey("add_to_cart_rate")),
-      cardFromEvaluation("Conversion rate", byKey("conversion_rate")),
-      cardFromEvaluation("Reached checkout", byKey("reached_checkout_rate")),
+      cardFromEvaluation("Add-to-cart rate", byKey("add_to_cart_rate"), { pixelNote }),
+      cardFromEvaluation("Conversion rate", byKey("conversion_rate"), { pixelNote }),
+      cardFromEvaluation("Reached checkout", byKey("reached_checkout_rate"), { pixelNote }),
     ],
     open: open.map((a) => ({
       id: a.id,
