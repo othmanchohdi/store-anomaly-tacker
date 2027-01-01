@@ -48,3 +48,7 @@ Everything below is left as clear configuration or a `TODO` in the code. Search 
 - Webhook coverage for pages, themes and Flow; reliable actor names in the activity log (Phase 2 activity log).
 - Meta and TikTok app review timelines.
 - Search Console access for clients without a verified property (Phase 2).
+
+## Phase 4 and 5 (online dashboard, phone app)
+
+See [docs/PHASE-4-5.md](docs/PHASE-4-5.md), section 7: session lifetimes, push on every plan, the phone app's name and store identifiers, the dashboard's web address, rate limiting of pairing, staff identity on codes, and a QR code for pairing.

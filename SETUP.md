@@ -88,6 +88,7 @@ Every threshold can be changed per store in Settings (the ratio band and steady 
 | `TIKTOK_APP_ID`, `TIKTOK_APP_SECRET` | For TikTok | TikTok for Business developer app |
 | `ENABLE_SHOPIFYQL_BACKFILL` | No | `true` to backfill funnel history from Shopify analytics (see "Optional" below) |
 | `PIXEL_MAX_EVENTS_PER_MINUTE` | No | Per-store cap on pixel events, default 6000 |
+| `EXPO_ACCESS_TOKEN` | No | Phase 5 phone push. Only if you turn on Enhanced push security in Expo (see `mobile/SETUP.md`). |
 
 A platform whose variables are missing shows "Not available yet" on the Connections page; the rest of the app works.
 
@@ -165,7 +166,11 @@ app/
   lib/               time zones, plans, alert email/Slack builders, pixel payload parser
   services/          database, Shopify, ad-platform, alert and scheduler code (*.server.ts)
   routes/            screens (app.*), webhooks, /api/pixel, /api/cron, /oauth/:provider/callback
+  routes/dashboard*  Phase 4 online dashboard; routes/api.v1.*  Phase 5 read API for the phone app
+  dashboard/         dashboard components, charts and styles (brand look)
 extensions/anomaly-pixel/   the app pixel (web pixel extension)
+mobile/              Phase 5 phone app (Expo), its own package.json and SETUP.md
+docs/PHASE-4-5.md    Phase 4 and 5 architecture and decisions
 prisma/              schema and migrations (PostgreSQL)
 tests/               unit tests + database integration test
 ```

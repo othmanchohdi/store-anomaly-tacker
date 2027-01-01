@@ -22,6 +22,12 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         where: { shopId: row.id },
         data: { status: "disconnected", accessTokenEnc: null, refreshTokenEnc: null },
       }),
+      // Phase 4-5: the online dashboard and paired phones lose access at once.
+      db.clientSession.updateMany({
+        where: { shopId: row.id, revokedAt: null },
+        data: { revokedAt: new Date(), pushToken: null },
+      }),
+      db.accessCode.deleteMany({ where: { shopId: row.id } }),
     ]);
   }
   return new Response();

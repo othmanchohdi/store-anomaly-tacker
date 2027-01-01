@@ -3,6 +3,7 @@ import prisma from "../db.server";
 import { adminAppUrl, buildAlertEmail, buildSlackMessage, isSlackWebhookUrl } from "../lib/alert-message";
 import { decryptOrNull } from "../lib/crypto.server";
 import { getPlan } from "../lib/plans";
+import { deliverPush } from "./push.server";
 
 /**
  * Email goes through Resend's HTTP API (https://resend.com). Any provider works:
@@ -73,5 +74,17 @@ export async function deliverAlerts(shop: Shop, anomalies: Anomaly[]) {
       console.error("slack alert failed", shop.domain, err);
       await record("slack", "failed", String((err as Error).message ?? err));
     }
+  }
+
+  // Phase 5: paired phones with notifications on (mobile app).
+  try {
+    const push = await deliverPush(shop, anomalies);
+    if (push) {
+      if (push.sent > 0) await record("push", "sent");
+      else await record("push", "failed", push.errors.join("; ") || "No phone accepted the notification");
+    }
+  } catch (err) {
+    console.error("push alert failed", shop.domain, err);
+    await record("push", "failed", String((err as Error).message ?? err));
   }
 }

@@ -75,6 +75,12 @@ export async function purgeOldData(now = new Date()) {
   });
   for (const s of oldShops) await deleteShopData(s.domain);
   await prisma.oAuthState.deleteMany({ where: { expiresAt: { lt: now } } });
+  // Phase 4-5: stale one-time codes, and client sessions ended over 30 days ago.
+  await prisma.accessCode.deleteMany({ where: { expiresAt: { lt: new Date(now.getTime() - 86400_000) } } });
+  const sessionCutoff = new Date(now.getTime() - 30 * 86400_000);
+  await prisma.clientSession.deleteMany({
+    where: { OR: [{ revokedAt: { lt: sessionCutoff } }, { expiresAt: { lt: sessionCutoff } }] },
+  });
   return { shops: oldShops.length, buckets: buckets.count };
 }
 
