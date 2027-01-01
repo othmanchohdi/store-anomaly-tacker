@@ -3,9 +3,9 @@
 #   npm run config:link
 # which fills in client_id and links this file to that app. Then set
 # application_url and the redirect URLs to your Vercel URL.
-client_id = ""
+client_id = "1a4c4984886bb9742fe0cf411bdb3831"
 name = "Store Anomaly Tracker"
-application_url = "https://YOUR-APP.vercel.app"
+application_url = "https://store-anomaly-tacker.vercel.app"
 embedded = true
 
 [build]
@@ -19,7 +19,7 @@ include_config_on_deploy = true
 scopes = "read_orders,write_pixels,read_customer_events"
 
 [auth]
-redirect_urls = ["https://YOUR-APP.vercel.app/auth/callback"]
+redirect_urls = ["https://store-anomaly-tacker.vercel.app/auth/callback"]
 
 [webhooks]
 api_version = "2026-10"

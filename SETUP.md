@@ -66,7 +66,7 @@ Every threshold can be changed per store in Settings (the ratio band and steady 
 |---|---|---|
 | `SHOPIFY_API_KEY` | Yes | Client ID from the Partner dashboard |
 | `SHOPIFY_API_SECRET` | Yes | Client secret |
-| `SHOPIFY_APP_URL` | Yes | Your Vercel URL, e.g. `https://store-anomaly-tracker.vercel.app` |
+| `SHOPIFY_APP_URL` | Yes | Your Vercel URL, e.g. `https://store-anomaly-tacker.vercel.app` |
 | `SCOPES` | Yes | `read_orders,write_pixels,read_customer_events` (must match `shopify.app.toml`) |
 | `DATABASE_URL` | Yes | Pooled Postgres URL |
 | `DIRECT_URL` | Yes | Direct Postgres URL |
@@ -88,11 +88,11 @@ Every threshold can be changed per store in Settings (the ratio band and steady 
 
 A platform whose variables are missing shows "Not available yet" on the Connections page; the rest of the app works.
 
-3. Deploy. Check that `https://YOUR-APP.vercel.app/` shows the landing page.
+3. Deploy. Check that `https://store-anomaly-tacker.vercel.app/` shows the landing page.
 
 ## 5. Point the Shopify app at Vercel and deploy its config (you)
 
-1. In `shopify.app.toml`, replace `https://YOUR-APP.vercel.app` (in `application_url` and `redirect_urls`) with your Vercel URL.
+1. In `shopify.app.toml`, replace `https://store-anomaly-tacker.vercel.app` (in `application_url` and `redirect_urls`) with your Vercel URL.
 2. Run:
    ```bash
    npm run deploy      # shopify app deploy: pushes the app config, webhooks and the app pixel
@@ -116,10 +116,10 @@ Local development instead of Vercel: `npm run dev` (Shopify CLI tunnel). Set `DA
 Each platform has its own developer app and review. The roadmap recommends shipping Shopify and GA4 first, because Meta and TikTok reviews can delay launch.
 
 Redirect URIs to register (replace the domain):
-- GA4: `https://YOUR-APP.vercel.app/oauth/ga4/callback`
-- Google Ads: `https://YOUR-APP.vercel.app/oauth/google_ads/callback`
-- Meta: `https://YOUR-APP.vercel.app/oauth/meta/callback`
-- TikTok: `https://YOUR-APP.vercel.app/oauth/tiktok/callback`
+- GA4: `https://store-anomaly-tacker.vercel.app/oauth/ga4/callback`
+- Google Ads: `https://store-anomaly-tacker.vercel.app/oauth/google_ads/callback`
+- Meta: `https://store-anomaly-tacker.vercel.app/oauth/meta/callback`
+- TikTok: `https://store-anomaly-tacker.vercel.app/oauth/tiktok/callback`
 
 **Google (GA4 and Google Ads)**
 1. Google Cloud Console: create a project; enable **Google Analytics Data API**, **Google Analytics Admin API** and **Google Ads API**.
