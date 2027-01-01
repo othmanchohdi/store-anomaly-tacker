@@ -76,15 +76,19 @@ Kept small, because the admin redesign and Phases 2 and 3 are being built on oth
 - `app/services/cron.server.ts`: purges stale codes and sessions ended over 30 days ago.
 - `app/routes/app.tsx`: one nav link, "Dashboard and phone".
 - `tsconfig.json`: excludes `mobile/` (it has its own).
+- `app/entry.server.tsx`: dashboard pages can't be framed (`frame-ancestors 'none'`), since Shopify's default header allows framing by Shopify admin.
 
 Checked on Jan 1 2027: the branch merges into `main` at `2398524` (admin redesign) with no conflict. The new "Dashboard and phone" admin page still uses the Phase 1 layout, so it may need the redesign's styling.
 
 ## 6. Tested
 
-- Unit tests (vitest, in `tests/`): sign-in codes and cookies (`client-auth.test.ts`), API shapes, paging and daily series (`client-views.test.ts`), push messages and Expo tickets (`push-message.test.ts`), chart geometry (`dashboard-chart.test.ts`), the phone app's API client and formatting (`mobile-lib.test.ts`). 40 tests.
-- Database test `client-access.db.test.ts` (runs with `TEST_DATABASE_URL`, like the Phase 1 integration test): pairing, one-time use, expiry, revoke, uninstall, store scoping, anomaly paging, daily metrics, push delivery and dead-token cleanup.
-- How they were run on this branch: the project's packages weren't installed, so the 40 new tests and the 45 existing pure Phase 1 tests were run with Node's built-in test runner through a small stand-in for vitest: 85 of 85 pass. Every new or changed `.ts`/`.tsx` file passes a TypeScript syntax check, and the pure modules (`client-auth`, `client-views`, `push-message`, `chart`, the phone app's `api` and `format`) pass a strict type check.
-- **Not run yet** (see section 8): `npm test` with vitest itself, the full typecheck and the production build, the database test, and the phone app on a device.
+Run on Jan 1 2027 after installing the packages (`npm ci` at the root, `npm install` in `mobile/`):
+
+- `npm test` (vitest): 93 tests pass, including the 40 new ones: sign-in codes and cookies (`client-auth.test.ts`), API shapes, paging and daily series (`client-views.test.ts`), push messages and Expo tickets (`push-message.test.ts`), chart geometry (`dashboard-chart.test.ts`), the phone app's API client and formatting (`mobile-lib.test.ts`). The root tests don't need the phone app's packages.
+- `npm run typecheck` and `npm run build` pass, also with the Vercel preset (`VERCEL=1`).
+- Local server check with the production build: `/dashboard` without a cookie redirects to the signed-out page, an expired or missing link code does too, `/api/v1/*` without a token returns 401 JSON, a malformed pairing code returns 400, and dashboard pages send `frame-ancestors 'none'` and `X-Frame-Options: DENY`.
+- Phone app: `npx tsc --noEmit` passes, `npx expo install --check` reports the versions match SDK 54 (checked offline against Expo's bundled list), and `npx expo export` bundles the JavaScript for iOS and Android.
+- **Not run:** the database test `client-access.db.test.ts` (it needs a PostgreSQL server: `TEST_DATABASE_URL=... npm test`), anything against the live Vercel database, and the app on a real phone (needs your Expo account and a development build).
 
 ## 7. Open decisions
 
@@ -101,7 +105,7 @@ Checked on Jan 1 2027: the branch merges into `main` at `2398524` (admin redesig
 
 ## 8. Still to do or check
 
-- Install packages and run the checks (`npm ci`, `npm test`, `npm run typecheck`, `npm run build`; in `mobile/`, `npx expo install --fix` then `npx tsc --noEmit`). These weren't run on this branch because installing the project's packages needs your go-ahead.
+- Run the database test against a test PostgreSQL database.
 - Expo push receipts (the second delivery check) are not read yet; only the immediate tickets are.
-- The phone app's Expo SDK versions in `mobile/package.json` are for SDK 54; `npx expo install --fix` aligns them, and `npx expo install expo@latest` moves to the newest SDK.
+- The phone app is on Expo SDK 54 (versions checked). `npx expo install expo@latest && npx expo install --fix` moves it to the newest SDK if you want.
 - The JetBrains Mono font is not bundled in the phone app yet (it uses Menlo / monospace).

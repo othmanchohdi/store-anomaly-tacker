@@ -15,6 +15,10 @@ export default async function handleRequest(
   reactRouterContext: EntryContext
 ) {
   addDocumentResponseHeaders(request, responseHeaders);
+  // Phase 4: the online dashboard lives outside Shopify admin and is never framed.
+  if (new URL(request.url).pathname.startsWith("/dashboard")) {
+    responseHeaders.set("Content-Security-Policy", "frame-ancestors 'none';");
+  }
   const userAgent = request.headers.get("user-agent");
   const callbackName = isbot(userAgent ?? '')
     ? "onAllReady"

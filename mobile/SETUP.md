@@ -14,8 +14,7 @@ Every step below is yours: they need your accounts. Nothing was created for you.
 
 ```bash
 cd mobile
-npm install
-npx expo install --fix          # aligns package versions with the Expo SDK
+npm ci                          # versions are locked in package-lock.json (Expo SDK 54)
 # optional, to move to the newest SDK first:
 # npx expo install expo@latest && npx expo install --fix
 npx tsc --noEmit                # typecheck

@@ -11,8 +11,9 @@ export const meta: MetaFunction = () => [
 export const headers: HeadersFunction = () => ({ "Cache-Control": "no-store", "X-Frame-Options": "DENY" });
 
 export const loader = ({ request }: LoaderFunctionArgs) => {
-  const reason = new URL(request.url).searchParams.get("reason");
-  return { reason: reason === "signed-out" || reason === "link" ? reason : null };
+  const raw = new URL(request.url).searchParams.get("reason");
+  const reason: "signed-out" | "link" | null = raw === "signed-out" ? "signed-out" : raw === "link" ? "link" : null;
+  return { reason };
 };
 
 const TITLES = {
