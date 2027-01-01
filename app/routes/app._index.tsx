@@ -119,8 +119,21 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   const form = await request.formData();
   const intent = form.get("intent");
   if (intent === "reconnect-pixel") {
-    await ensureWebPixel(admin, shop);
-    return { ok: true, message: "App pixel connected." };
+    try {
+      await ensureWebPixel(admin, shop);
+      return { ok: true, message: "App pixel connected." };
+    } catch (err) {
+      console.error("Connect pixel failed", shop.domain, err);
+      const msg = String((err as Error)?.message ?? err);
+      if (/access denied|write_pixels|read_customer_events/i.test(msg)) {
+        return {
+          ok: false,
+          message:
+            "The app doesn't have the pixel permissions yet. Approve the updated permissions for Anomaly Tracker in your Shopify admin, then try again.",
+        };
+      }
+      return { ok: false, message: "The app pixel couldn't be connected. Please try again in a minute." };
+    }
   }
   if (intent === "retry-backfill") {
     await runBackfill(shop.id, admin);
@@ -160,7 +173,9 @@ export default function Overview() {
           {data.shop.domain} · Last check {timeAgo(data.shop.lastCheckAt, data.nowIso)} · {data.shop.plan} plan
         </s-text>
 
-        {fetcher.data?.message ? <s-banner tone="success">{fetcher.data.message}</s-banner> : null}
+        {fetcher.data?.message ? (
+          <s-banner tone={fetcher.data.ok ? "success" : "critical"}>{fetcher.data.message}</s-banner>
+        ) : null}
 
         {!data.shop.pixelLive ? (
           <s-banner tone="warning" heading="The app pixel is not connected">
