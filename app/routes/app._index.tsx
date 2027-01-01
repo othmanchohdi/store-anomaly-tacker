@@ -37,7 +37,7 @@ const TRACKED_METRICS = [
   { metric: "Add-to-cart step test", source: "Synthetic storefront run", phase: 2 },
   { metric: "Cart step test", source: "Synthetic storefront run", phase: 2 },
   { metric: "Checkout start step test", source: "Synthetic storefront run", phase: 2 },
-  { metric: "Consent and privacy signal rate", source: "Storefront scan", phase: 2 },
+  { metric: "Consent and privacy signal rate", source: "App pixel and Shopify orders", phase: 2 },
   { metric: "Theme and app change events", source: "Shopify change history", phase: 2 },
   { metric: "Root-cause class and confidence", source: "Diagnosis engine", phase: 2 },
   { metric: "Fixes applied", source: "Fix log", phase: 3 },
@@ -130,7 +130,10 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
         },
       ],
     },
-    tracked: TRACKED_METRICS.map((m) => ({ ...m, status: m.phase === 1 ? status(m.needs) : "Planned" })),
+    tracked: TRACKED_METRICS.map((m) => ({
+      ...m,
+      status: m.phase === 1 ? status(m.needs) : m.phase === 2 ? (pixelLive ? "Live" : "Pixel not connected") : "Planned",
+    })),
   };
 };
 
@@ -519,7 +522,7 @@ export default function Overview() {
 
         <s-section heading="What Anomaly Tracker watches">
           <s-stack direction="block" gap="base">
-            <s-text color="subdued">Phase 1 checks run today. Later phases add storefront tests, diagnoses and fixes.</s-text>
+            <s-text color="subdued">Alerts and diagnoses run today. Phase 3 adds approved fixes.</s-text>
             <s-table>
               <s-table-header-row>
                 <s-table-header listSlot="primary">Metric</s-table-header>
@@ -528,7 +531,7 @@ export default function Overview() {
               </s-table-header-row>
               <s-table-body>
                 {data.tracked
-                  .filter((m) => m.phase === 1)
+                  .filter((m) => m.phase <= 2)
                   .map((m) => (
                     <s-table-row key={m.metric}>
                       <s-table-cell>
@@ -544,9 +547,9 @@ export default function Overview() {
                   ))}
               </s-table-body>
             </s-table>
-            {[2, 3].map((phase) => (
+            {[3].map((phase) => (
               <s-stack key={phase} direction="block" gap="small-200">
-                <s-text type="strong">{phase === 2 ? "Coming in Phase 2" : "Coming in Phase 3"}</s-text>
+                <s-text type="strong">Coming in Phase 3</s-text>
                 <s-stack direction="inline" gap="small-200">
                   {data.tracked
                     .filter((m) => m.phase === phase)

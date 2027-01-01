@@ -1,9 +1,10 @@
 import prisma from "../db.server";
-import { getPlan, METRIC_RETENTION_DAYS, UNINSTALL_DELETE_AFTER_DAYS } from "../lib/plans";
+import { DIAGNOSIS_HISTORY_DAYS, getPlan, METRIC_RETENTION_DAYS, UNINSTALL_DELETE_AFTER_DAYS } from "../lib/plans";
 import { isCheckDue, isSyncDue } from "../lib/schedule";
 import { addDays, toLocalParts } from "../lib/time";
 import { unauthenticated } from "../shopify.server";
 import { runChecksForShop } from "./checks.server";
+import { runDiagnosisStepsForShop } from "./phase2.server";
 import { syncConnection } from "./connectors/connections.server";
 import { runBackfill } from "./install.server";
 import { syncOrders } from "./orders.server";
@@ -53,8 +54,13 @@ export async function runScheduled(now = new Date(), budgetMs = 240_000): Promis
           );
         }
       }
-      await runChecksForShop(shop.id, "cron", now);
+      const summary = await runChecksForShop(shop.id, "cron", now);
       report.checked++;
+      // Phase 2: change history, storefront test, diagnoses (report only).
+      const notes = await runDiagnosisStepsForShop(shop.id, admin, summary, now).catch((err) => [
+        `diagnosis: ${(err as Error).message}`,
+      ]);
+      for (const n of notes) report.errors.push({ shop: shop.domain, error: n.slice(0, 300) });
     } catch (err) {
       report.errors.push({ shop: shop.domain, error: String((err as Error).message ?? err).slice(0, 300) });
     }
@@ -75,6 +81,10 @@ export async function purgeOldData(now = new Date()) {
   });
   for (const s of oldShops) await deleteShopData(s.domain);
   await prisma.oAuthState.deleteMany({ where: { expiresAt: { lt: now } } });
+  // Phase 2 history: storefront test runs and change events older than the longest plan history.
+  const historyCutoff = new Date(now.getTime() - DIAGNOSIS_HISTORY_DAYS * 86400_000);
+  await prisma.syntheticRun.deleteMany({ where: { startedAt: { lt: historyCutoff } } });
+  await prisma.changeEvent.deleteMany({ where: { occurredAt: { lt: historyCutoff } } });
   return { shops: oldShops.length, buckets: buckets.count };
 }
 

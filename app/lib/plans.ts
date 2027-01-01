@@ -103,3 +103,6 @@ export const METRIC_RETENTION_DAYS = 40;
 
 /** Days after uninstall before all shop data is deleted (README decision). */
 export const UNINSTALL_DELETE_AFTER_DAYS = 30;
+
+/** Days of storefront test runs and change events kept (the longest plan history). */
+export const DIAGNOSIS_HISTORY_DAYS = 30;

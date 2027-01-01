@@ -22,7 +22,9 @@ export type BucketMetric =
   | "orders"
   | "purchase"
   | "add_to_cart"
-  | "begin_checkout";
+  | "begin_checkout"
+  // Phase 2: pixel sessions where the visitor allowed marketing cookies (consent signal).
+  | "sessions_marketing_allowed";
 
 export type Category = "storefront" | "tracking" | "traffic" | "unknown";
 export type Severity = "critical" | "warning";

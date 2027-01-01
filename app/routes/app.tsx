@@ -21,7 +21,7 @@ export default function App() {
         <s-link href="/app/anomalies">Anomalies</s-link>
         <s-link href="/app/store">Store</s-link>
         <s-link href="/app/pixels">Pixels and events</s-link>
-        <s-link href="/app/diagnoses">Diagnoses (Phase 2)</s-link>
+        <s-link href="/app/diagnoses">Diagnoses</s-link>
         <s-link href="/app/connections">Connections</s-link>
         <s-link href="/app/settings">Settings</s-link>
         <s-link href="/app/plans">Plans</s-link>

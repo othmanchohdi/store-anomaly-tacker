@@ -81,6 +81,16 @@ model Shop {
   lastCheckSummary Json?
   lastOrdersSyncAt DateTime?
 
+  // Phase 2: diagnosis inputs
+  storefrontDomain       String? // primary storefront host, from Shopify
+  syntheticEnabled       Boolean   @default(true)
+  syntheticProductHandle String? // test product; empty = first available product
+  storefrontPasswordEnc  String? // encrypted storefront password (password-protected stores)
+  lastSyntheticAt        DateTime?
+  liveThemeId            String? // last live (main) theme seen by the poll
+  liveThemeUpdatedAt     String? // its updatedAt (ISO)
+  lastThemePollAt        DateTime?
+
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
@@ -89,6 +99,10 @@ model Shop {
   anomalies        Anomaly[]
   deliveries       AlertDelivery[]
   checkRuns        CheckRun[]
+  syntheticRuns    SyntheticRun[]
+  changeEvents     ChangeEvent[]
+  diagnoses        Diagnosis[]
+  aiUsage          AiUsage[]
 }
 
 // Hourly counters keyed by the shop's local date and hour.
@@ -161,6 +175,7 @@ model Anomaly {
   resolvedAt   DateTime?
   shop         Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
   deliveries   AlertDelivery[]
+  diagnosis    Diagnosis?
 
   @@index([shopId, status])
   @@index([shopId, metricKey])
@@ -192,4 +207,90 @@ model CheckRun {
   shop       Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
 
   @@index([shopId, startedAt])
+}
+
+// ---------------------------------------------------------------------------
+// Phase 2: diagnosis. Nothing here changes the store; it only reports.
+// ---------------------------------------------------------------------------
+
+// One synthetic storefront step test (product page, add to cart, cart, checkout start).
+model SyntheticRun {
+  id         String    @id @default(cuid())
+  shopId     String
+  trigger    String // schedule | anomaly | manual
+  status     String // pass | fail | error | skipped
+  failedStep String?
+  steps      Json // StepResult[]
+  gaps       Json? // { acceleratedCheckout, cartDrawer }
+  skipReason String?
+  productHandle String?
+  startedAt  DateTime  @default(now())
+  finishedAt DateTime?
+  shop       Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([shopId, startedAt])
+}
+
+// Theme, app and pixel changes, from webhooks, polling and the app itself.
+model ChangeEvent {
+  id         String   @id @default(cuid())
+  shopId     String
+  kind       String // theme_published | theme_updated | app_installed | app_uninstalled | app_updated | pixel_connected | pixel_disconnected | other
+  source     String // webhook | poll | events_api | app
+  subject    String? // theme or app name
+  subjectId  String? // Shopify GID
+  actor      String? // null when Shopify does not say who made the change
+  detail     Json?
+  occurredAt DateTime
+  recordedAt DateTime @default(now())
+  dedupeKey  String
+  shop       Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@unique([shopId, dedupeKey])
+  @@index([shopId, occurredAt])
+}
+
+// One diagnosis per anomaly, refreshed when its inputs change.
+model Diagnosis {
+  id            String   @id @default(cuid())
+  shopId        String
+  anomalyId     String   @unique
+  rootCause     String // storefront_break | tracking_break | traffic_change | seasonality | unknown
+  confidence    String // high | medium | low
+  score         Float
+  scores        Json
+  evidence      Json // EvidenceItem[]
+  nextChecks    Json // string[]
+  inputs        Json // the structured inputs used (no customer data)
+  engineVersion String
+  // AI explanation (Growth and Agency)
+  aiStatus        String  @default("none") // none | done | failed | skipped_plan | skipped_limit | not_configured
+  aiProvider      String?
+  aiModel         String?
+  aiPromptVersion String?
+  aiInputsHash    String?
+  aiSummary       String?
+  aiSteps         Json?
+  aiCaveats       Json?
+  aiError         String?
+  aiAt            DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  shop          Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  anomaly       Anomaly  @relation(fields: [anomalyId], references: [id], onDelete: Cascade)
+
+  @@index([shopId, createdAt])
+}
+
+// AI usage per store per week (metering against the plan).
+model AiUsage {
+  id           String @id @default(cuid())
+  shopId       String
+  weekStart    String // YYYY-MM-DD (Monday)
+  calls        Int    @default(0)
+  inputTokens  Int    @default(0)
+  outputTokens Int    @default(0)
+  shop         Shop   @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@unique([shopId, weekStart])
 }

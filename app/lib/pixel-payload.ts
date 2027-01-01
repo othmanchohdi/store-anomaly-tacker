@@ -10,6 +10,7 @@ export const PIXEL_EVENT_METRIC: Record<string, BucketMetric> = {
   cart: "sessions_with_cart_additions", // first add to cart in that session
   checkout: "sessions_reached_checkout", // first checkout start in that session
   purchase: "checkout_completed", // checkout_completed event
+  consent_m: "sessions_marketing_allowed", // Phase 2: session where marketing cookies are allowed
 };
 
 export interface PixelPayload {

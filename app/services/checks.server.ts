@@ -24,6 +24,24 @@ export interface CheckSummary {
   resolved: number;
 }
 
+/** First complete local date per source (null = not covered). */
+export function coverageFor(shop: {
+  pixelCoverageFrom: string | null;
+  ordersCoverageFrom: string | null;
+  analyticsCoverageFrom: string | null;
+  connections: { provider: string; status: string; coverageFrom: string | null }[];
+}): Partial<Record<Source, string | null>> {
+  const coverage: Partial<Record<Source, string | null>> = {
+    shopify_pixel: shop.pixelCoverageFrom,
+    shopify_orders: shop.ordersCoverageFrom,
+    shopify_analytics: shop.analyticsCoverageFrom,
+  };
+  for (const c of shop.connections) {
+    if (c.status === "connected") coverage[c.provider as Source] = c.coverageFrom;
+  }
+  return coverage;
+}
+
 export async function runChecksForShop(
   shopId: string,
   trigger: "cron" | "manual" | "install",
@@ -42,14 +60,7 @@ export async function runChecksForShop(
     const yesterday = addDays(today, -1);
     const dates = [today, yesterday, ...sameWeekdayBaselineDates(today), ...sameWeekdayBaselineDates(yesterday)];
 
-    const coverage: Partial<Record<Source, string | null>> = {
-      shopify_pixel: shop.pixelCoverageFrom,
-      shopify_orders: shop.ordersCoverageFrom,
-      shopify_analytics: shop.analyticsCoverageFrom,
-    };
-    for (const c of shop.connections) {
-      if (c.status === "connected") coverage[c.provider as Source] = c.coverageFrom;
-    }
+    const coverage = coverageFor(shop);
     const reader = createSeriesReader(await loadBuckets(shopId, dates), coverage);
     const funnelSource: Source =
       shopifyqlEnabled() && shop.analyticsCoverageFrom ? "shopify_analytics" : "shopify_pixel";

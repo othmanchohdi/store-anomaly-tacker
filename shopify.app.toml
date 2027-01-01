@@ -15,8 +15,9 @@ include_config_on_deploy = true
 [access_scopes]
 # read_orders: order creation times for conversion rate (no customer fields requested)
 # write_pixels, read_customer_events: connect the app pixel that counts funnel steps
+# read_themes (Phase 2): live theme changes for the diagnosis change history (read only)
 # Optional, with ENABLE_SHOPIFYQL_BACKFILL=true: add read_reports (needs Level 2 protected customer data approval)
-scopes = "read_orders,write_pixels,read_customer_events"
+scopes = "read_orders,write_pixels,read_customer_events,read_themes"
 
 [auth]
 redirect_urls = ["https://store-anomaly-tacker.vercel.app/auth/callback"]
@@ -41,9 +42,14 @@ api_version = "2026-10"
   compliance_topics = ["customers/data_request", "customers/redact", "shop/redact"]
   uri = "/webhooks/compliance"
 
-  # Phase 2 (activity log / change history), not subscribed yet:
-  # products/update, collections/update, themes/publish, and admin activity events.
-  # TODO(open question from README): webhook coverage for pages, themes and Flow.
+  # Phase 2 change history (needs read_themes). The cron also polls the live theme,
+  # so a missed webhook is caught within the hour.
+  [[webhooks.subscriptions]]
+  topics = ["themes/publish", "themes/update"]
+  uri = "/webhooks/themes"
+
+  # Not subscribed yet (activity log, open decision): products/update, collections/update.
+  # TODO(open question from README): webhook coverage for pages and Flow; app install events (see ENABLE_EVENTS_API).
 
 [pos]
 embedded = false

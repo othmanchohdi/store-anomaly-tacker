@@ -39,6 +39,9 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     },
     pct: PCT_FIELDS.map((f) => ({ ...f, value: Math.round(t[f.key] * 100), def: Math.round(DEFAULT_THRESHOLDS[f.key] * 100) })),
     minSessions: t.minSessionsPerDay,
+    syntheticEnabled: shop.syntheticEnabled,
+    syntheticProductHandle: shop.syntheticProductHandle ?? "",
+    storefrontPasswordSaved: !!shop.storefrontPasswordEnc,
   };
 };
 
@@ -98,6 +101,12 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   if (slackUrl && !isSlackWebhookUrl(slackUrl)) errors.push("The Slack address must be an incoming webhook URL (https://hooks.slack.com/services/...).");
 
   const aiProvider = form.get("aiProvider") === "chatgpt" ? "chatgpt" : "claude";
+
+  // Phase 2: storefront test settings.
+  const handle = String(form.get("syntheticProductHandle") ?? "").trim().toLowerCase();
+  if (handle && !/^[a-z0-9][a-z0-9-]{0,254}$/.test(handle)) errors.push("The test product handle can only contain letters, numbers and hyphens.");
+  const storefrontPassword = String(form.get("storefrontPassword") ?? "");
+  if (storefrontPassword.length > 200) errors.push("The storefront password is too long.");
   if (errors.length) return { error: errors.join(" ") };
 
   const existing = (shop.thresholds as Record<string, number> | null) ?? {};
@@ -111,6 +120,10 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       ...(slackUrl ? { slackWebhookEnc: encrypt(slackUrl) } : {}),
       ...(form.get("clearSlack") === "on" ? { slackWebhookEnc: null, slackAlerts: false } : {}),
       thresholds: { ...existing, ...thresholds },
+      syntheticEnabled: form.get("syntheticEnabled") === "on",
+      syntheticProductHandle: handle || null,
+      ...(storefrontPassword ? { storefrontPasswordEnc: encrypt(storefrontPassword) } : {}),
+      ...(form.get("clearStorefrontPassword") === "on" ? { storefrontPasswordEnc: null } : {}),
     },
   });
   return { ok: "Settings saved." };
@@ -245,12 +258,41 @@ export default function Settings() {
 
           <AnnotatedSection
             title="AI model"
-            description="The model that will write diagnoses and fix steps in Phase 2. Checks never depend on it."
+            description={
+              d.plan.ai
+                ? "The model that explains diagnoses and drafts fix steps. The root cause and confidence always come from the app's checks, never from the model."
+                : "AI explanations are part of the Growth and Agency plans. Diagnoses themselves work on every plan."
+            }
           >
             <s-choice-list name="aiProvider" label="Model provider" values={[d.aiProvider]}>
               <s-choice value="claude">Claude</s-choice>
               <s-choice value="chatgpt">ChatGPT</s-choice>
             </s-choice-list>
+          </AnnotatedSection>
+
+          <s-divider />
+
+          <AnnotatedSection
+            title="Storefront test"
+            description="Walks product page, add to cart, cart and checkout start. It stops when checkout opens, creates no order and clears its own cart."
+          >
+            <s-stack direction="block" gap="base">
+              <s-checkbox name="syntheticEnabled" label="Run scheduled storefront tests" defaultChecked={d.syntheticEnabled} />
+              <s-text-field
+                name="syntheticProductHandle"
+                label="Test product handle"
+                placeholder="Leave empty to use the first available product"
+                defaultValue={d.syntheticProductHandle}
+                details="The last part of the product's web address, for example classic-tee."
+              />
+              <s-password-field
+                name="storefrontPassword"
+                label="Storefront password"
+                placeholder={d.storefrontPasswordSaved ? "Saved. Type a new one to replace it." : "Only for password-protected stores"}
+                details="Stored encrypted and used only by the storefront test."
+              />
+              {d.storefrontPasswordSaved ? <s-checkbox name="clearStorefrontPassword" label="Remove the saved storefront password" /> : null}
+            </s-stack>
           </AnnotatedSection>
 
           <s-divider />
@@ -266,7 +308,7 @@ export default function Settings() {
                   { label: "Stores", value: "1" },
                   { label: "Ad accounts", value: adAccounts },
                   { label: "Checks", value: d.plan.frequency === "hourly" ? "Every hour" : "Once a day" },
-                  { label: "AI diagnoses", value: d.plan.ai ? "Included (Phase 2)" : "Not included" },
+                  { label: "AI explanations", value: d.plan.ai ? "Included" : "Not included" },
                 ]}
               />
               <s-stack direction="inline" justifyContent="end">
