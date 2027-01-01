@@ -261,7 +261,7 @@ export default function Connections() {
                   ? `${p.accountName ? `${p.accountName} · ` : ""}Last sync ${timeAgo(p.lastSync, d.nowIso)}`
                   : p.status === "pending"
                     ? "Choose an account above to finish connecting."
-                    : p.status === "error"
+                    : p.status === "error" || !p.configured
                       ? undefined
                       : "Read-only access. You can disconnect at any time.";
               return (

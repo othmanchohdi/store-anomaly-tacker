@@ -116,7 +116,7 @@ export default function Pixels() {
         ) : (
           <s-stack direction="block" gap="base">
             <s-stack direction="block" gap="small-300">
-              <s-heading>Platform health</s-heading>
+              <s-heading fontSize="large">Platform health</s-heading>
               <s-text color="subdued">{`Purchases reported yesterday, ${formatDay(d.date)}, compared with each platform's baseline.`}</s-text>
             </s-stack>
             <ResponsiveGrid

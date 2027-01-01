@@ -41,7 +41,7 @@ export default function Diagnoses() {
         </s-section>
 
         <s-stack direction="block" gap="base">
-          <s-heading>What each diagnosis will include</s-heading>
+          <s-heading fontSize="large">What each diagnosis will include</s-heading>
           <ResponsiveGrid wide="1fr 1fr 1fr 1fr" narrow="1fr 1fr" breakpoint={760}>
             {PARTS.map((p) => (
               <s-section key={p.title} accessibilityLabel={p.title}>

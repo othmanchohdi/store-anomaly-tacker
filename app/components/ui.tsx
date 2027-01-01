@@ -112,7 +112,7 @@ export function GroupHeading({ title, description }: { title: string; descriptio
   return (
     <s-box paddingBlockStart="small-200">
       <s-stack direction="block" gap="small-300">
-        <s-heading>{title}</s-heading>
+        <s-heading fontSize="large">{title}</s-heading>
         {description ? <s-text color="subdued">{description}</s-text> : null}
       </s-stack>
     </s-box>

@@ -52,9 +52,9 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 
 const TAGLINES: Record<PlanId, string> = {
   FREE: "A daily check for one store",
-  STARTER: "Hourly checks for growing stores",
+  STARTER: "Hourly checks, email alerts",
   GROWTH: "Slack alerts and AI diagnoses",
-  AGENCY: "Unlimited ad accounts and priority support",
+  AGENCY: "Unlimited ad accounts",
 };
 
 const isNegative = (f: string) => f.startsWith("No ");
