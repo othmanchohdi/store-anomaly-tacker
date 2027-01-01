@@ -18,6 +18,8 @@ export default function App() {
         <s-link href="/app" {...{ rel: "home" }}>
           Overview
         </s-link>
+        {/* The home link above is not shown in the menu, so Overview gets its own item. */}
+        <s-link href="/app/overview">Overview</s-link>
         <s-link href="/app/anomalies">Anomalies</s-link>
         <s-link href="/app/store">Store</s-link>
         <s-link href="/app/pixels">Pixels and events</s-link>
