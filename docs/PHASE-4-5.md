@@ -77,7 +77,7 @@ Kept small, because the admin redesign and Phases 2 and 3 are being built on oth
 - `app/routes/app.tsx`: one nav link, "Dashboard and phone".
 - `tsconfig.json`: excludes `mobile/` (it has its own).
 
-Expect a small merge conflict in `app/routes/app.tsx` (nav) if the redesign changes the menu.
+Checked on Jan 1 2027: the branch merges into `main` at `2398524` (admin redesign) with no conflict. The new "Dashboard and phone" admin page still uses the Phase 1 layout, so it may need the redesign's styling.
 
 ## 6. Tested
 
