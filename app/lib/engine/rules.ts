@@ -8,7 +8,7 @@
  */
 import { addDays, type LocalDate } from "../time";
 import { baselineFrom, relativeChange, sameWeekdayBaselineDates } from "./baseline";
-import { SOURCE_LABELS, funnelCopy, pixelHealthCopy, ratioCopy } from "./copy";
+import { SOURCE_LABELS, funnelCopy, pixelHealthCopy, ratioCopy, seoCopy, sessionTrackingCopy } from "./copy";
 import type {
   BucketMetric,
   Category,
@@ -336,6 +336,100 @@ export function evaluatePlatformRatio(
   return out;
 }
 
+/**
+ * GA4 sessions vs. the store's own traffic (app pixel sessions, or orders
+ * when the pixel has no baseline yet), on a full past day. GA4 sessions
+ * falling while the store's traffic holds means the GA4 tag stopped loading.
+ */
+export function evaluateSessionTracking(
+  reader: SeriesReader,
+  date: LocalDate,
+  t: Thresholds,
+  source: Source = "ga4",
+): Evaluation | null {
+  const H = 23;
+  const metricKey = `session_tracking:${source}`;
+  const base: Evaluation = { metricKey, date, status: "skipped" };
+  const observed = reader(source, "sessions", date, H);
+  if (observed === null) return null; // not connected
+  const baseline = countBaseline(reader, source, "sessions", date, H, t);
+  if (baseline === null) return { ...base, skipReason: "baseline_building" };
+  if (baseline < t.minSessionsPerDay) return { ...base, skipReason: "low_traffic", details: { baseline } };
+  const chg = (observed - baseline) / baseline;
+
+  const pixel = change(reader, "shopify_pixel", "sessions", date, H, t);
+  const orders = change(reader, "shopify_orders", "orders", date, H, t);
+  const reference = pixel
+    ? { label: "store sessions", change: pixel.change }
+    : orders
+      ? { label: "Shopify orders", change: orders.change }
+      : null;
+  const details = {
+    source,
+    pixelSessionsChange: pixel?.change ?? null,
+    ordersChange: orders?.change ?? null,
+  };
+  const dropped = chg <= -t.pixelEventDrop + EPS;
+  if (!dropped) return { ...base, status: "ok", observed, baseline, change: chg, details };
+  if (!reference) return { ...base, skipReason: "no_order_baseline", observed, baseline, change: chg, details };
+  if (reference.change <= -t.ordersSteadyBand) {
+    // The store's own traffic fell too: a real traffic drop, not GA4.
+    return { ...base, status: "ok", observed, baseline, change: chg, details };
+  }
+  return {
+    ...base,
+    status: "breach",
+    observed,
+    baseline,
+    change: chg,
+    category: "tracking",
+    severity: "critical",
+    ...sessionTrackingCopy(SOURCE_LABELS[source] ?? source, chg, reference.label, reference.change),
+    details,
+  };
+}
+
+/** Search Console impressions within this fraction of baseline count as "still appearing". */
+export const SEO_IMPRESSIONS_STEADY_BAND = 0.15;
+
+/**
+ * Organic search (Search Console) on the last day with final data. Organic
+ * clicks falling against the same-weekday baseline raises an SEO alert;
+ * impressions tell apart "fewer clicks" (rankings, snippets) from "shown
+ * less" (indexing). Category traffic, so it's a warning, not critical.
+ */
+export function evaluateSearchConsole(reader: SeriesReader, date: LocalDate, t: Thresholds): Evaluation | null {
+  const H = 23;
+  const source: Source = "search_console";
+  const metricKey = "seo_clicks:search_console";
+  const base: Evaluation = { metricKey, date, status: "skipped" };
+  const observed = reader(source, "organic_clicks", date, H);
+  if (observed === null) return null; // not connected, or no final data for that day yet
+  const baseline = countBaseline(reader, source, "organic_clicks", date, H, t);
+  if (baseline === null) return { ...base, skipReason: "baseline_building" };
+  if (baseline < t.seoMinBaselineClicks) return { ...base, skipReason: "low_volume", details: { baseline } };
+  const chg = (observed - baseline) / baseline;
+  const impressions = change(reader, source, "organic_impressions", date, H, t);
+  const details = {
+    source,
+    impressions: impressions?.observed ?? null,
+    impressionsChange: impressions?.change ?? null,
+    ctr: impressions && impressions.observed > 0 ? observed / impressions.observed : null,
+  };
+  if (chg > -t.seoClicksDrop + EPS) return { ...base, status: "ok", observed, baseline, change: chg, details };
+  return {
+    ...base,
+    status: "breach",
+    observed,
+    baseline,
+    change: chg,
+    category: "traffic",
+    severity: "warning",
+    ...seoCopy(chg, impressions?.change ?? null, SEO_IMPRESSIONS_STEADY_BAND),
+    details,
+  };
+}
+
 export interface RunInput {
   reader: SeriesReader;
   /** Shop-local date and hour of the run. */
@@ -349,6 +443,11 @@ export interface RunInput {
    * Daily-plan stores check the previous full day instead of today so far.
    */
   mode: "hourly" | "daily";
+  /**
+   * Last day with final Search Console data (usually 3 days ago). The SEO
+   * rule runs only when this is set (Search Console connected).
+   */
+  seoDate?: LocalDate | null;
 }
 
 /** All Phase 1 rules for one run. */
@@ -374,6 +473,12 @@ export function evaluateAll(input: RunInput): Evaluation[] {
     );
     const breached = new Set(health.filter((e) => e.status === "breach").map((e) => e.metricKey));
     evaluations.push(...health, ...evaluatePlatformRatio(reader, yesterday, t, undefined, breached));
+    const sessions = evaluateSessionTracking(reader, yesterday, t);
+    if (sessions) evaluations.push(sessions);
+    if (input.seoDate) {
+      const seo = evaluateSearchConsole(reader, input.seoDate, t);
+      if (seo) evaluations.push(seo);
+    }
   }
   return evaluations;
 }

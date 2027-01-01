@@ -36,6 +36,11 @@ export function baselineValuesFor(
     const metric: BucketMetric = source === "shopify_pixel" ? "checkout_completed" : "purchase";
     return dates.map((d) => reader(source, metric, d, 23));
   }
+  const st = /^session_tracking:(.+)$/.exec(metricKey);
+  if (st) return dates.map((d) => reader(st[1] as Source, "sessions", d, 23));
+  if (metricKey === "seo_clicks:search_console") {
+    return dates.map((d) => reader("search_console", "organic_clicks", d, 23));
+  }
   const r = /^platform_ratio:(.+)$/.exec(metricKey);
   if (r) {
     const source = r[1] as Source;

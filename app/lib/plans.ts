@@ -10,7 +10,7 @@ export interface PlanEntitlements {
   name: string;
   /** Monthly price in USD. TODO(open decision): final prices. */
   priceUsd: number;
-  /** Ad and analytics accounts (GA4, Google Ads, Meta, TikTok) that can be connected. */
+  /** Outside accounts (GA4, Google Ads, Meta, TikTok, Search Console) that can be connected. */
   maxAdAccounts: number;
   checkFrequency: "daily" | "hourly";
   slackAlerts: boolean;

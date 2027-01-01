@@ -47,11 +47,13 @@ app/
   routes/api.cron.tsx         hourly job (Vercel Cron, Bearer CRON_SECRET)
   routes/api.pixel.tsx        receives app pixel events
   routes/webhooks.*.tsx       app/uninstalled, app/scopes_update, shop/update, themes, compliance
-  routes/oauth.$provider.callback.tsx   GA4 / Google Ads / Meta / TikTok OAuth
+  routes/oauth.$provider.callback.tsx   GA4 / Google Ads / Meta / TikTok / Search Console OAuth
   lib/engine/                 check engine: rules, baseline, reconcile, thresholds (pure, tested)
   lib/diagnosis/              Phase 2 classify, signals, synthetic test logic, AI prompt/parse
   lib/fixes/                  Phase 3 policy (what's allowed), proposals, recovery
-  lib/connectors/parsers.ts   ad-platform response parsers
+  lib/connectors/parsers.ts   platform response parsers (GA4, Google Ads, Meta, TikTok, Search Console)
+  services/connectors/        providers.server.ts (OAuth, account lists, data pulls per platform),
+                              connections.server.ts (connect, tokens, refresh, sync)
   lib/client-auth.ts, client-views.ts   Phase 4-5 codes, sessions, JSON shapes
   lib/db-env.js               maps Vercel Prisma Postgres variables onto DATABASE_URL / DIRECT_URL
   services/*.server.ts        database, Shopify GraphQL, cron, alerts (email/Slack/push), fixes, AI, etc.
@@ -104,7 +106,7 @@ Checked as part of the work on Jan 1 2027:
 2. **Resend** account + verified sending domain, then `RESEND_API_KEY` and `ALERT_FROM_EMAIL` in Vercel. Without them, email alerts and "Send test alert" can't work.
 3. **AI keys** in Vercel if he wants explanations: `ANTHROPIC_API_KEY` (and optionally `AI_CLAUDE_MODEL`), or `OPENAI_API_KEY` + `OPENAI_MODEL`. Diagnoses work without them.
 4. **Vercel plan:** hourly cron needs Vercel Pro (Hobby allows daily only). **(unverified which plan the team is on.)**
-5. **Ad-platform developer apps and reviews:** Google Cloud project + OAuth client + Ads developer token, Meta app + `ads_read` review, TikTok app. See SETUP.md section 7.
+5. **Outside platform keys and reviews:** Google Cloud project + OAuth client (GA4, Google Ads, Search Console) + Ads developer token with Basic access, Meta app + `ads_read` review, TikTok app approval. SETUP.md section 7 has every variable, redirect URL and review, per platform.
 6. **Phone app:** Expo account (`eas login`, `eas init`, `EAS_PROJECT_ID`), choose the iOS bundle ID and Android package (still the placeholder `com.example.anomalytracker` in `mobile/app.config.ts`; they can't change after the first store upload), Apple Developer membership, Google Play Console, Firebase project for Android push. See `mobile/SETUP.md`.
 7. **Before launch:** protected customer data request (Order object), App Store listing, privacy policy and terms URLs, support email, `BILLING_TEST=false` in production, a Vercel Firewall rate-limit rule on `/api/v1/pair`, and Google's verification of the `analytics.readonly` and `adwords` scopes.
 8. **To try Phase 3:** add `write_themes,write_products` to `shopify.app.toml` and `SCOPES`, `npm run deploy`, approve, set `FIXES_ENABLED=true` (Preview first is safest, which needs a Preview database), then turn it on per store in Settings. `write_themes` may need Shopify's exemption for public apps.
@@ -122,7 +124,7 @@ All in **`OPEN-DECISIONS.md`** and **`docs/PHASE-4-5.md` section 7**. The ones m
 ### (c) Known issues and untested areas
 
 - **Pixel not connected on the dev store** until the permissions are approved (see a1). Everything funnel-related depends on it.
-- **Never exercised live:** the disconnect confirmation and actions menu on Connections (no platform connected, all show "Not available yet"); the Settings save bar (settings weren't changed); anomaly rows with real data (none open); the Diagnoses, Fixes and "Dashboard and phone" screens inside the real admin (built and unit-tested, not opened in the dev store after the merge); the storefront step test against a real store; email, Slack and push delivery; any ad-platform OAuth; billing approval flow.
+- **Never exercised live:** the disconnect confirmation and actions menu on Connections (no platform connected, all show "Setup needed" until their keys are set); the Settings save bar (settings weren't changed); anomaly rows with real data (none open); the Diagnoses, Fixes and "Dashboard and phone" screens inside the real admin (built and unit-tested, not opened in the dev store after the merge); the storefront step test against a real store; email, Slack and push delivery; any ad-platform OAuth; billing approval flow.
 - **Written from API docs, not run live:** Google Ads API version and GAQL, Meta Graph version and pixel stats shape, TikTok metric names, ShopifyQL backfill columns (off by default), theme webhook payload fields, `themePublish` / `productUpdate` / `webPixelDelete` on 2026-10, `init.customerPrivacy.marketingAllowed` in the pixel sandbox. Full list in OPEN-DECISIONS.md.
 - **Preview deploys have no database**, so every non-main branch shows a failed Vercel deploy. Expected (see section 4).
 - **"Dashboard and phone" page** (`app/routes/app.access.tsx`) was built before the redesign and may not match the other screens' styling.
@@ -174,7 +176,22 @@ Deploying the web app = pushing to `main` (Vercel builds, runs migrations, goes 
 
 Shopify config changes (`shopify.app.toml`: scopes, webhooks, URLs) only reach Shopify through `npm run deploy`, and a scope change also has to be added to `SCOPES` in Vercel and approved in each store.
 
-## 8. Git workflow notes
+## 8. Outside platform integrations (branch `integrations`, Jan 1 2027)
+
+All five connections are built: GA4, Google Ads, Meta, TikTok and Google Search Console. They switch on by themselves when their variables are in Vercel (SETUP.md section 7). Tested with mocked responses only (`tests/connectors.test.ts`); no real account has connected yet.
+
+What changed on this branch:
+- **Search Console** is new: provider (OAuth `webmasters.readonly`, property list, auto-pick of the property matching the store's domain, final daily clicks and impressions), sync that re-reads 6 days and remembers the last final day (`Connection.extra.latestDataDate`), and the rule `seo_clicks:search_console` (30% drop, warning, impressions tell rankings/snippets apart from indexing). Settings has an "Organic search clicks drop" threshold.
+- **GA4** now also reads daily `sessions`, with a new rule `session_tracking:ga4` (GA4 sessions halve while app pixel sessions, or orders, hold = GA4 tag problem). Overview shows a Sessions row when GA4 is connected.
+- **Google Ads** lists client accounts under manager accounts, with names, and stores the login (`login-customer-id`) per merchant. Default API version `v26` (v22 was sunset).
+- **Meta** default Graph version `v26.0`; ad-account pages followed (up to 4); Connections warns 10 days before the 60-day token ends.
+- **TikTok** errors that arrive as HTTP 200 with a code are now caught; revoked tokens mark the connection "Needs reconnecting".
+- **All platforms:** a refused or revoked token (401, `invalid_grant`, Meta code 190, TikTok 401xx) sets the connection to "Needs reconnecting" instead of failing silently each hour. Connections shows **Setup needed** plus the missing variable names when keys aren't set. Search Console counts toward the plan's connected-accounts limit.
+- No database migration: everything fits the existing `Connection` and `MetricBucket` tables.
+
+Still to verify against live accounts: see OPEN-DECISIONS.md "Needs checking against live accounts".
+
+## 9. Git workflow notes
 
 - **One place pushes to main at a time.** On Jan 1 several Claude sessions and Chohdi worked on the same repo; from now on testing and fixing happens in Claude Code on his machine. If a Claude session in the Claude app is asked to change code too, pull first and agree who pushes.
 - Always `git pull --rebase` before committing. Never force-push main.

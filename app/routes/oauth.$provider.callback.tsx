@@ -1,9 +1,9 @@
 import type { LoaderFunctionArgs } from "react-router";
 import { adminAppUrl } from "../lib/alert-message";
-import { completeConnect, ConnectionError, isAdPlatform } from "../services/connectors/connections.server";
+import { completeConnect, ConnectionError, isConnector } from "../services/connectors/connections.server";
 
 /**
- * Return point for GA4, Google Ads, Meta and TikTok approval screens.
+ * Return point for GA4, Google Ads, Meta, TikTok and Search Console approval screens.
  * Runs outside Shopify admin (top-level window), so it authenticates with the
  * one-time state created when the merchant pressed Connect.
  */
@@ -13,7 +13,8 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
   // Google and Meta use ?code=, TikTok uses ?auth_code=
   const code = url.searchParams.get("code") || url.searchParams.get("auth_code");
   const state = url.searchParams.get("state");
-  if (!isAdPlatform(provider) || !state) return page("This link is not valid.");
+  if (!isConnector(provider) || !state) return page("This link is not valid.");
+  // Google and Meta send ?error=access_denied when the merchant cancels.
   if (!code) return page("The connection was cancelled on the platform's approval screen. You can start again from the Connections page.");
   try {
     const { shop, needsAccount } = await completeConnect(provider, code, state);

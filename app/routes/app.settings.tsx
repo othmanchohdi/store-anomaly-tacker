@@ -16,6 +16,7 @@ const PCT_FIELDS = [
   { key: "reachedCheckoutDrop", label: "Reached-checkout drop" },
   { key: "conversionDrop", label: "Conversion drop" },
   { key: "pixelEventDrop", label: "Pixel or platform event drop" },
+  { key: "seoClicksDrop", label: "Organic search clicks drop" },
 ] as const;
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {

@@ -5,25 +5,29 @@ import { Form, useActionData, useFetcher, useLoaderData } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import prisma from "../db.server";
 import { ResponsiveGrid, timeAgo, type IconType } from "../components/ui";
-import { AD_PLATFORMS } from "../lib/engine/types";
+import { CONNECTORS, type ConnectorId } from "../lib/engine/types";
 import { requireShop } from "../services/context.server";
 import {
   ConnectionError,
   disconnect,
-  isAdPlatform,
+  isConnector,
   listAccountsFor,
   selectAccount,
   startConnect,
   syncConnection,
 } from "../services/connectors/connections.server";
-import { PROVIDERS } from "../services/connectors/providers.server";
+import { missingEnv, PROVIDERS } from "../services/connectors/providers.server";
 
 const REVOKE_URLS: Record<string, string> = {
   ga4: "https://myaccount.google.com/permissions",
   google_ads: "https://myaccount.google.com/permissions",
   meta: "https://www.facebook.com/settings?tab=business_tools",
   tiktok: "https://business.tiktok.com/",
+  search_console: "https://myaccount.google.com/permissions",
 };
+
+/** Days before a token with no refresh (Meta) runs out when the page starts warning. */
+const EXPIRY_WARNING_DAYS = 10;
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { shop } = await requireShop(request);
@@ -37,11 +41,11 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   if (pending) {
     try {
       const accounts = await listAccountsFor(pending);
-      choose = { provider: pending.provider, label: PROVIDERS[pending.provider as keyof typeof PROVIDERS].label, accounts };
+      choose = { provider: pending.provider, label: PROVIDERS[pending.provider as ConnectorId].label, accounts };
     } catch (err) {
       choose = {
         provider: pending.provider,
-        label: PROVIDERS[pending.provider as keyof typeof PROVIDERS].label,
+        label: PROVIDERS[pending.provider as ConnectorId].label,
         accounts: [],
         error: String((err as Error).message ?? err),
       };
@@ -54,14 +58,23 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     shopifyLastSync: shop.lastOrdersSyncAt?.toISOString() ?? null,
     connectedNote: url.searchParams.get("connected"),
     choose,
-    platforms: AD_PLATFORMS.map((id) => {
+    platforms: CONNECTORS.map((id) => {
       const p = PROVIDERS[id];
       const c = connections.find((x) => x.provider === id);
+      const missing = missingEnv(id);
+      // Meta tokens can't be refreshed: warn before the ~60 days run out.
+      const expiresInDays =
+        c?.status === "connected" && c.tokenExpiresAt && !c.refreshTokenEnc
+          ? Math.max(0, Math.floor((c.tokenExpiresAt.getTime() - Date.now()) / 86400_000))
+          : null;
       return {
         id,
         label: p.label,
         description: p.description,
-        configured: p.isConfigured(),
+        connectLabel: p.connectLabel,
+        configured: missing.length === 0,
+        missing,
+        expiringInDays: expiresInDays !== null && expiresInDays <= EXPIRY_WARNING_DAYS ? expiresInDays : null,
         status: c?.status ?? "not_connected",
         accountName: c?.accountName ?? null,
         lastSync: c?.lastSyncAt?.toISOString() ?? null,
@@ -77,7 +90,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   const form = await request.formData();
   const intent = String(form.get("intent") ?? "");
   const provider = String(form.get("provider") ?? "");
-  if (!isAdPlatform(provider)) return { error: "Unknown platform." };
+  if (!isConnector(provider)) return { error: "Unknown platform." };
   try {
     if (intent === "connect") return { redirectTo: await startConnect(shop, provider) };
     if (intent === "select") {
@@ -108,6 +121,7 @@ const PLATFORM_ICONS: Record<string, IconType> = {
   google_ads: "target",
   meta: "data-presentation",
   tiktok: "play-circle",
+  search_console: "search",
 };
 
 function IconTile({ icon }: { icon: IconType }) {
@@ -254,16 +268,24 @@ export default function Connections() {
                 ) : p.status === "error" ? (
                   <s-badge tone="critical">Needs reconnecting</s-badge>
                 ) : !p.configured ? (
-                  <s-badge tone="neutral">Not available yet</s-badge>
+                  <s-badge tone="caution">Setup needed</s-badge>
                 ) : null;
+              const expiry =
+                p.expiringInDays === null
+                  ? ""
+                  : p.expiringInDays === 0
+                    ? " · Access ends today. Reconnect to renew it."
+                    : ` · Access ends in ${p.expiringInDays} day${p.expiringInDays === 1 ? "" : "s"}. Reconnect to renew it.`;
               const status =
                 p.status === "connected"
-                  ? `${p.accountName ? `${p.accountName} · ` : ""}Last sync ${timeAgo(p.lastSync, d.nowIso)}`
+                  ? `${p.accountName ? `${p.accountName} · ` : ""}Last sync ${timeAgo(p.lastSync, d.nowIso)}${expiry}`
                   : p.status === "pending"
                     ? "Choose an account above to finish connecting."
-                    : p.status === "error" || !p.configured
+                    : p.status === "error"
                       ? undefined
-                      : "Read-only access. You can disconnect at any time.";
+                      : !p.configured
+                        ? `This connection isn't set up in the app yet. Missing setting${p.missing.length === 1 ? "" : "s"}: ${p.missing.join(", ")}.`
+                        : "Read-only access. You can disconnect at any time.";
               return (
                 <s-stack key={p.id} direction="block" gap="base">
                   <s-divider />
@@ -337,7 +359,7 @@ export default function Connections() {
                           onClick={() => act("connect", p.id)}
                           {...loadingFor("connect", p.id)}
                         >
-                          {p.id === "meta" ? "Connect with Meta" : p.id === "tiktok" ? "Connect with TikTok" : "Connect with Google"}
+                          {p.connectLabel}
                         </s-button>
                       )
                     }
@@ -345,14 +367,6 @@ export default function Connections() {
                 </s-stack>
               );
             })}
-
-            <s-divider />
-            <SourceRow
-              icon="search"
-              title="Google Search Console"
-              badge={<s-badge tone="neutral">Phase 2</s-badge>}
-              description="Organic clicks and impressions for SEO alerts"
-            />
           </s-stack>
         </s-section>
 

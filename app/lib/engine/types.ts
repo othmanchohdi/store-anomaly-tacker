@@ -8,10 +8,15 @@ export type Source =
   | "ga4"
   | "google_ads"
   | "meta"
-  | "tiktok";
+  | "tiktok"
+  | "search_console";
 
 export type AdPlatform = "ga4" | "google_ads" | "meta" | "tiktok";
 export const AD_PLATFORMS: AdPlatform[] = ["ga4", "google_ads", "meta", "tiktok"];
+
+/** Every outside platform a store can connect (ad and analytics platforms plus Search Console). */
+export type ConnectorId = AdPlatform | "search_console";
+export const CONNECTORS: ConnectorId[] = [...AD_PLATFORMS, "search_console"];
 
 /** Metric names stored in buckets. */
 export type BucketMetric =
@@ -24,7 +29,10 @@ export type BucketMetric =
   | "add_to_cart"
   | "begin_checkout"
   // Phase 2: pixel sessions where the visitor allowed marketing cookies (consent signal).
-  | "sessions_marketing_allowed";
+  | "sessions_marketing_allowed"
+  // Google Search Console (organic search, daily).
+  | "organic_clicks"
+  | "organic_impressions";
 
 export type Category = "storefront" | "tracking" | "traffic" | "unknown";
 export type Severity = "critical" | "warning";
@@ -65,6 +73,10 @@ export interface Thresholds {
   resolveAfterOkDays: number;
   /** Hours between alerts for the same metric. */
   cooldownHours: number;
+  /** Organic clicks (Search Console) falling by this fraction raises an SEO alert. */
+  seoClicksDrop: number;
+  /** SEO rule skips when the baseline has fewer clicks a day than this. */
+  seoMinBaselineClicks: number;
 }
 
 export interface Evaluation {

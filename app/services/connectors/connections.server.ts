@@ -1,11 +1,18 @@
 import type { Connection, Shop } from "@prisma/client";
 import prisma from "../../db.server";
 import { decryptOrNull, encrypt, randomToken } from "../../lib/crypto.server";
-import { AD_PLATFORMS, type AdPlatform } from "../../lib/engine/types";
+import { latestDate } from "../../lib/connectors/parsers";
+import { CONNECTORS, type ConnectorId } from "../../lib/engine/types";
 import { getPlan } from "../../lib/plans";
 import { addDays, toLocalParts } from "../../lib/time";
 import { replaceBuckets } from "../buckets.server";
-import { getProvider, redirectUriFor, type AccountOption, type TokenSet } from "./providers.server";
+import {
+  getProvider,
+  PlatformHttpError,
+  redirectUriFor,
+  type AccountOption,
+  type TokenSet,
+} from "./providers.server";
 
 const STATE_TTL_MS = 15 * 60_000;
 
@@ -13,7 +20,7 @@ export class ConnectionError extends Error {}
 
 export async function countConnectedAccounts(shopId: string) {
   return prisma.connection.count({
-    where: { shopId, status: { in: ["connected", "pending"] }, provider: { in: AD_PLATFORMS } },
+    where: { shopId, status: { in: ["connected", "pending"] }, provider: { in: CONNECTORS } },
   });
 }
 
@@ -54,7 +61,7 @@ export async function completeConnect(providerId: string, code: string, state: s
 
   const tokens = await provider.exchangeCode(code, redirectUriFor(provider.id));
   const accounts = await provider.listAccounts(tokens.accessToken, tokens).catch(() => [] as AccountOption[]);
-  const only = accounts.length === 1 ? accounts[0] : null;
+  const only = accounts.length === 1 ? accounts[0] : (provider.autoSelect?.(accounts, shop) ?? null);
 
   const data = {
     status: only ? "connected" : "pending",
@@ -87,7 +94,15 @@ export async function getAccessToken(conn: Connection): Promise<string> {
   if (!refresh || !provider.refresh) {
     throw new ConnectionError(`${provider.label} access expired. Reconnect to keep checks running.`);
   }
-  const fresh: TokenSet = await provider.refresh(refresh);
+  let fresh: TokenSet;
+  try {
+    fresh = await provider.refresh(refresh);
+  } catch (err) {
+    if (err instanceof PlatformHttpError && (err.auth || err.status === 400)) {
+      throw new ConnectionError(`${provider.label} access was removed or expired. Reconnect to keep checks running.`);
+    }
+    throw err;
+  }
   await prisma.connection.update({
     where: { id: conn.id },
     data: {
@@ -135,6 +150,9 @@ export async function disconnect(shopId: string, providerId: string) {
   await prisma.metricBucket.deleteMany({ where: { shopId, source: providerId } });
 }
 
+/** Days re-read on a regular sync. Search Console finalises data 2 to 4 days late. */
+const RESYNC_DAYS: Partial<Record<string, number>> = { search_console: 6 };
+
 /**
  * Pull counts for a connection. Backfill: 29 days + today. Regular: the last
  * 3 days + today (late conversions keep arriving for a few days).
@@ -144,7 +162,7 @@ export async function syncConnection(connectionId: string, opts: { backfill?: bo
   const provider = getProvider(conn.provider);
   if (!provider || conn.status !== "connected" || !conn.accountId) return;
   const today = toLocalParts(opts.now ?? new Date(), conn.shop.timezone).date;
-  const from = addDays(today, opts.backfill || !conn.coverageFrom ? -29 : -3);
+  const from = addDays(today, opts.backfill || !conn.coverageFrom ? -29 : -(RESYNC_DAYS[conn.provider] ?? 3));
   const dates: string[] = [];
   for (let d = from; d <= today; d = addDays(d, 1)) dates.push(d);
   try {
@@ -161,24 +179,35 @@ export async function syncConnection(connectionId: string, opts: { backfill?: bo
       dates,
       counts.map((c) => ({ source: conn.provider, ...c })),
     );
+    // Search Console: remember the last day with final data; the SEO rule checks that day.
+    const newest = latestDate(counts);
+    const prevExtra = (conn.extra as Record<string, unknown> | null) ?? {};
+    const extra =
+      conn.provider === "search_console" && newest && newest > String(prevExtra.latestDataDate ?? "")
+        ? { ...prevExtra, latestDataDate: newest }
+        : null;
     await prisma.connection.update({
       where: { id: conn.id },
       data: {
         lastSyncAt: new Date(),
         lastError: null,
         coverageFrom: conn.coverageFrom && conn.coverageFrom < from ? conn.coverageFrom : from,
+        ...(extra ? { extra: extra as object } : {}),
       },
     });
   } catch (err) {
-    const message = String((err as Error).message ?? err).slice(0, 500);
+    const needsReconnect = err instanceof ConnectionError || (err instanceof PlatformHttpError && err.auth);
+    const message = needsReconnect && !(err instanceof ConnectionError)
+      ? `${provider.label} refused the saved access. Reconnect to keep checks running.`
+      : String((err as Error).message ?? err).slice(0, 500);
     await prisma.connection.update({
       where: { id: conn.id },
-      data: { lastError: message, ...(err instanceof ConnectionError ? { status: "error" } : {}) },
+      data: { lastError: message, ...(needsReconnect ? { status: "error" } : {}) },
     });
     throw err;
   }
 }
 
-export function isAdPlatform(id: string): id is AdPlatform {
-  return (AD_PLATFORMS as string[]).includes(id);
+export function isConnector(id: string): id is ConnectorId {
+  return (CONNECTORS as string[]).includes(id);
 }

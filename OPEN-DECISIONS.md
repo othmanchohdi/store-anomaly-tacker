@@ -26,6 +26,10 @@ Everything below is left as clear configuration or a `TODO` in the code. Search 
 | Orders vs. platform purchases band | `platformRatioMin` / `platformRatioMax` | 0.5 to 1.3, alert only when the ratio newly leaves the band |
 | Baseline days required | `minBaselineDays` | 3 of the 4 same-weekday days |
 | Minimum baseline count for platform rules | `minBaselineEvents` | 10 events |
+| Organic search clicks drop (SEO alert) | `seoClicksDrop` | 30% (changeable in Settings) |
+| Minimum organic clicks a day for the SEO alert | `seoMinBaselineClicks` | 20 clicks |
+| Impressions band that counts as "still appearing in Google" | `SEO_IMPRESSIONS_STEADY_BAND` in `rules.ts` | ±15% |
+| Whether Search Console counts toward the plan's connected accounts | `countConnectedAccounts` | Yes (Free 1, Starter 2, Growth 6) |
 | Severity | `app/lib/engine/rules.ts` `severityFor` | Storefront and tracking = critical, traffic = warning (matches the artboards) |
 | "Warning" on the Pixels cards | `app/routes/app.pixels.tsx` | 10% drop (display only) |
 
@@ -37,8 +41,10 @@ Everything below is left as clear configuration or a `TODO` in the code. Search 
 
 ## Needs checking against live accounts (written from API documentation, not yet run live)
 
-- Google Ads API version (`GOOGLE_ADS_API_VERSION`, default `v22`) and the GAQL query in `providers.server.ts`.
-- Meta Graph API version (`META_GRAPH_VERSION`, default `v23.0`) and the pixel `stats` response shape (`parseMetaPixelStats`).
+- Google Ads API version (`GOOGLE_ADS_API_VERSION`, default `v26`), the GAQL queries in `providers.server.ts` (conversions by `segments.conversion_action_category` on `customer`; `customer_client` listing through each accessible customer).
+- Meta Graph API version (`META_GRAPH_VERSION`, default `v26.0`) and the pixel `stats` response shape (`parseMetaPixelStats`).
+- Search Console: `dataState: final` lag on real properties (the rule uses the last final day, skipped when older than 7 days), and whether domain-property matching picks the right property for stores with several.
+- GA4 `sessions` vs. app pixel sessions: the two count sessions differently (GA4 needs analytics consent and its tag; the pixel too), so the 50% rule only compares each with its own baseline.
 - TikTok report metric names (`complete_payment`, `web_event_add_to_cart`, `initiate_checkout`).
 - ShopifyQL backfill column names (optional feature, off by default).
 - GA4 dates are in the GA4 property's time zone; the app assumes it matches the store's.
@@ -47,7 +53,7 @@ Everything below is left as clear configuration or a `TODO` in the code. Search 
 
 - Webhook coverage for pages, themes and Flow; reliable actor names in the activity log (Phase 2 activity log).
 - Meta and TikTok app review timelines.
-- Search Console access for clients without a verified property (Phase 2).
+- Search Console access for clients without a verified property: they can't connect (unverified properties are hidden); the Connections page then says the login has no accounts to read.
 
 ## Phase 2 (diagnosis) decisions taken in code
 

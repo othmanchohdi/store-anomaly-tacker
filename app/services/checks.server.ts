@@ -11,6 +11,7 @@ import { addDays, toLocalParts } from "../lib/time";
 import { loadBuckets } from "./buckets.server";
 import { deliverAlerts } from "./alerts.server";
 import { shopifyqlEnabled } from "./shopifyql.server";
+import { seoDateFor } from "../lib/connectors/seo-date";
 
 /** Platform rules look at yesterday; wait until this local hour so data is complete. */
 export const PLATFORM_CHECK_LOCAL_HOUR = 6;
@@ -58,7 +59,9 @@ export async function runChecksForShop(
     const local = toLocalParts(now, shop.timezone);
     const today = local.date;
     const yesterday = addDays(today, -1);
+    const seoDate = seoDateFor(shop.connections, today);
     const dates = [today, yesterday, ...sameWeekdayBaselineDates(today), ...sameWeekdayBaselineDates(yesterday)];
+    if (seoDate) dates.push(seoDate, ...sameWeekdayBaselineDates(seoDate));
 
     const coverage = coverageFor(shop);
     const reader = createSeriesReader(await loadBuckets(shopId, dates), coverage);
@@ -74,6 +77,7 @@ export async function runChecksForShop(
       funnelSource,
       includePlatformRules: local.hour >= PLATFORM_CHECK_LOCAL_HOUR || mode === "daily",
       mode,
+      seoDate,
     });
 
     const open = await prisma.anomaly.findMany({ where: { shopId, status: "open" } });

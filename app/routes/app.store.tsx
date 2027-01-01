@@ -4,7 +4,7 @@ import { useLoaderData } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import prisma from "../db.server";
 import { DetailRows, ResponsiveGrid, formatDay, timeAgo } from "../components/ui";
-import { AD_PLATFORMS } from "../lib/engine/types";
+import { CONNECTORS } from "../lib/engine/types";
 import { getPlan } from "../lib/plans";
 import { addDays, toLocalParts } from "../lib/time";
 import { requireShop } from "../services/context.server";
@@ -13,7 +13,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { shop } = await requireShop(request);
   const plan = getPlan(shop.plan);
   const connected = await prisma.connection.count({
-    where: { shopId: shop.id, status: { in: ["connected", "pending"] }, provider: { in: AD_PLATFORMS } },
+    where: { shopId: shop.id, status: { in: ["connected", "pending"] }, provider: { in: CONNECTORS } },
   });
   const today = toLocalParts(new Date(), shop.timezone).date;
   const start = shop.pixelCoverageFrom ?? today;
@@ -111,7 +111,7 @@ export default function StorePage() {
             value={timeAgo(d.lastCheckAt, d.nowIso)}
             hint="Hourly on Starter and above, daily on Free"
           />
-          <StatCard label="Ad accounts" value={d.adAccounts} hint={`${d.plan} plan limit`}>
+          <StatCard label="Connected accounts" value={d.adAccounts} hint={`${d.plan} plan limit`}>
             {d.adMax ? (
               <s-progress
                 value={Math.min(d.adConnected, d.adMax)}

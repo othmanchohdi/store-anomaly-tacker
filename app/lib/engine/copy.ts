@@ -13,6 +13,7 @@ export const SOURCE_LABELS: Record<string, string> = {
   google_ads: "Google Ads",
   meta: "Meta",
   tiktok: "TikTok",
+  search_console: "Search Console",
 };
 
 export const METRIC_LABELS: Record<string, string> = {
@@ -112,5 +113,44 @@ export function ratioCopy(
     title: `${platformLabel} reports only ${r} purchases per Shopify order`,
     likelyCause: `Likely cause: tracking gap. Fewer purchases reach ${platformLabel} than Shopify records.`,
     nextCheck: `Next check: confirm ${platformLabel} receives a purchase event for every completed checkout.`,
+  };
+}
+
+export function sessionTrackingCopy(
+  platformLabel: string,
+  change: number,
+  referenceLabel: string,
+  referenceChange: number,
+): { title: string; likelyCause: string; nextCheck: string } {
+  return {
+    title: `${platformLabel} sessions down ${pct(change)}, ${referenceLabel} steady`,
+    likelyCause: `Likely cause: tracking issue. ${referenceLabel.charAt(0).toUpperCase()}${referenceLabel.slice(1)} ${
+      Math.abs(referenceChange) < 0.005
+        ? "match their baseline"
+        : `are ${referenceChange < 0 ? "down only" : "up"} ${pct(referenceChange)} against their baseline`
+    }, so visitors are still arriving.`,
+    nextCheck: `Next check: confirm the ${platformLabel} tag still loads on every page, and that the cookie banner or consent mode has not changed.`,
+  };
+}
+
+export function seoCopy(
+  clicksChange: number,
+  impressionsChange: number | null,
+  impressionsSteadyBand: number,
+): { title: string; likelyCause: string; nextCheck: string } {
+  const title = `Organic search clicks down ${pct(clicksChange)}`;
+  if (impressionsChange !== null && impressionsChange > -impressionsSteadyBand) {
+    return {
+      title,
+      likelyCause: `Likely cause: rankings or search snippets. The store still appears in Google as often as usual (impressions ${signedPct(impressionsChange)}), but fewer people click.`,
+      nextCheck:
+        "Next check: in Search Console, compare average position and click-through rate by page for the last 7 days, and look for title or meta description changes.",
+    };
+  }
+  return {
+    title,
+    likelyCause: `Likely cause: the store shows up in Google less often${impressionsChange === null ? "" : ` (impressions ${signedPct(impressionsChange)})`}, which points to indexing or a ranking loss.`,
+    nextCheck:
+      "Next check: in Search Console, open Pages and Sitemaps for new errors, then check recent theme or app changes for noindex tags, robots.txt changes or removed pages.",
   };
 }

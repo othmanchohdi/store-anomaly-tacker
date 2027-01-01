@@ -7,6 +7,8 @@ import {
   evaluatePixelHealth,
   evaluatePixelSessions,
   evaluatePlatformRatio,
+  evaluateSearchConsole,
+  evaluateSessionTracking,
 } from "../app/lib/engine/rules";
 import { DEFAULT_THRESHOLDS as T, resolveThresholds } from "../app/lib/engine/thresholds";
 import { baselineFrom, median, sameWeekdayBaselineDates } from "../app/lib/engine/baseline";
@@ -201,6 +203,82 @@ describe("evaluateAll", () => {
     });
     expect(byKey(hourly, "add_to_cart_rate").date).toBe(TODAY);
     expect(hourly.some((e) => e.metricKey.startsWith("pixel_health:meta"))).toBe(false);
+  });
+});
+
+describe("GA4 sessions vs store sessions", () => {
+  const base = { ga4Sessions: 2200 };
+
+  it("flags the GA4 tag when GA4 sessions halve while store sessions hold", () => {
+    const reader = buildReader({ [YESTERDAY]: { ga4Sessions: 900 } }, { base });
+    const ev = evaluateSessionTracking(reader, YESTERDAY, T)!;
+    expect(ev.status).toBe("breach");
+    expect(ev.category).toBe("tracking");
+    expect(ev.severity).toBe("critical");
+    expect(ev.metricKey).toBe("session_tracking:ga4");
+    expect(ev.title).toBe("GA4 sessions down 59%, store sessions steady");
+    expect(ev.nextCheck).toMatch(/GA4 tag/);
+  });
+
+  it("stays quiet when the store's own traffic fell too", () => {
+    const reader = buildReader({ [YESTERDAY]: { ga4Sessions: 900, sessions: 1000 } }, { base });
+    expect(evaluateSessionTracking(reader, YESTERDAY, T)!.status).toBe("ok");
+  });
+
+  it("falls back to orders when the app pixel has no baseline", () => {
+    const reader = buildReader({ [YESTERDAY]: { ga4Sessions: 900 } }, { base, coverage: { shopify_pixel: null } });
+    const ev = evaluateSessionTracking(reader, YESTERDAY, T)!;
+    expect(ev.status).toBe("breach");
+    expect(ev.title).toMatch(/Shopify orders steady/);
+  });
+
+  it("does nothing when GA4 isn't connected, and skips low traffic", () => {
+    expect(evaluateSessionTracking(buildReader({}, { base, coverage: { ga4: null } }), YESTERDAY, T)).toBeNull();
+    const small = buildReader({}, { base: { ga4Sessions: 40 } });
+    expect(evaluateSessionTracking(small, YESTERDAY, T)!.skipReason).toBe("low_traffic");
+  });
+});
+
+describe("Search Console SEO alert", () => {
+  const SEO_DAY = addDays(TODAY, -3);
+  const base = { organicClicks: 300, organicImpressions: 9000 };
+  const coverage = { search_console: addDays(TODAY, -35) };
+
+  it("points to rankings or snippets when impressions hold but clicks fall", () => {
+    const reader = buildReader({ [SEO_DAY]: { organicClicks: 150 } }, { base, coverage });
+    const ev = evaluateSearchConsole(reader, SEO_DAY, T)!;
+    expect(ev.status).toBe("breach");
+    expect(ev.category).toBe("traffic");
+    expect(ev.severity).toBe("warning");
+    expect(ev.title).toBe("Organic search clicks down 50%");
+    expect(ev.likelyCause).toMatch(/rankings or search snippets/);
+    expect(ev.details?.ctr).toBeCloseTo(150 / 9000);
+  });
+
+  it("points to indexing when impressions fall with clicks", () => {
+    const reader = buildReader({ [SEO_DAY]: { organicClicks: 150, organicImpressions: 4000 } }, { base, coverage });
+    const ev = evaluateSearchConsole(reader, SEO_DAY, T)!;
+    expect(ev.likelyCause).toMatch(/shows up in Google less often \(impressions −56%\)/);
+    expect(ev.nextCheck).toMatch(/noindex/);
+  });
+
+  it("is ok within the threshold, skips small sites, and needs a connection", () => {
+    expect(evaluateSearchConsole(buildReader({ [SEO_DAY]: { organicClicks: 250 } }, { base, coverage }), SEO_DAY, T)!.status).toBe("ok");
+    const small = buildReader({}, { base: { organicClicks: 5, organicImpressions: 200 }, coverage });
+    expect(evaluateSearchConsole(small, SEO_DAY, T)!.skipReason).toBe("low_volume");
+    expect(evaluateSearchConsole(buildReader({}, { base }), SEO_DAY, T)).toBeNull();
+  });
+
+  it("runs inside evaluateAll only when a Search Console day is given", () => {
+    const reader = buildReader({ [SEO_DAY]: { organicClicks: 100 } }, { base, coverage });
+    const run = (seoDate: string | null) =>
+      evaluateAll({ reader, today: TODAY, currentHour: 9, thresholds: T, includePlatformRules: true, mode: "hourly", seoDate });
+    expect(byKey(run(SEO_DAY), "seo_clicks:search_console").status).toBe("breach");
+    expect(run(null).some((e) => e.metricKey === "seo_clicks:search_console")).toBe(false);
+  });
+
+  it("lets stores change the SEO threshold", () => {
+    expect(resolveThresholds({ seoClicksDrop: "0.6" }).seoClicksDrop).toBe(0.6);
   });
 });
 

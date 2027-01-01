@@ -18,6 +18,8 @@ export const DEFAULT_THRESHOLDS: Thresholds = {
   minBaselineDays: 3, // TODO(open decision): 3 of the 4 same-weekday days in 28
   resolveAfterOkDays: 2, // artboard: closes after 2 consecutive days within the rule
   cooldownHours: 24, // README: 24-hour cooldown per alert
+  seoClicksDrop: 0.3, // TODO(open decision): organic clicks down 30% on the same weekday
+  seoMinBaselineClicks: 20, // TODO(open decision): skip tiny sites where a few clicks swing the rate
 };
 
 /** Merge stored per-store overrides over the defaults, ignoring bad values. */

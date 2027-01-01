@@ -12,6 +12,11 @@ export interface DayShape {
   /** pixel checkout_completed events */
   pixelPurchases?: number;
   platform?: Partial<Record<Source, number>>; // daily purchases per ad source
+  /** GA4 sessions (daily). */
+  ga4Sessions?: number;
+  /** Search Console clicks and impressions (daily). */
+  organicClicks?: number;
+  organicImpressions?: number;
 }
 
 export const NORMAL: DayShape = {
@@ -48,6 +53,9 @@ function pushDay(rows: BucketRow[], date: LocalDate, d: DayShape) {
   add("shopify_pixel", "checkout_completed", d.pixelPurchases ?? 0);
   add("shopify_orders", "orders", d.orders);
   for (const [src, n] of Object.entries(d.platform ?? {})) add(src, "purchase", n ?? 0, false);
+  if (d.ga4Sessions !== undefined) add("ga4", "sessions", d.ga4Sessions, false);
+  if (d.organicClicks !== undefined) add("search_console", "organic_clicks", d.organicClicks, false);
+  if (d.organicImpressions !== undefined) add("search_console", "organic_impressions", d.organicImpressions, false);
 }
 
 /**
@@ -55,7 +63,12 @@ function pushDay(rows: BucketRow[], date: LocalDate, d: DayShape) {
  */
 export function buildReader(
   overrides: Record<LocalDate, Partial<DayShape>> = {},
-  opts: { historyDays?: number; coverage?: Partial<Record<Source, LocalDate | null>> } = {},
+  opts: {
+    historyDays?: number;
+    coverage?: Partial<Record<Source, LocalDate | null>>;
+    /** Values added to every day (before per-date overrides). */
+    base?: Partial<DayShape>;
+  } = {},
 ) {
   const historyDays = opts.historyDays ?? 35;
   const rows: BucketRow[] = [];
@@ -63,6 +76,7 @@ export function buildReader(
     const date = addDays(TODAY, -i);
     const shape: DayShape = {
       ...NORMAL,
+      ...opts.base,
       ...overrides[date],
       platform: { ...NORMAL.platform, ...(overrides[date]?.platform ?? {}) },
     };

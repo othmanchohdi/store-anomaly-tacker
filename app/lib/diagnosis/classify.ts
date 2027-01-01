@@ -54,7 +54,8 @@ export const SIGNAL_LIMITS = {
 };
 
 const isFunnel = (k: string) => k === "add_to_cart_rate" || k === "reached_checkout_rate" || k === "conversion_rate";
-const isAdPlatformHealth = (k: string) => /^(pixel_health|platform_ratio):(ga4|meta|tiktok|google_ads)$/.test(k);
+const isAdPlatformHealth = (k: string) =>
+  /^(pixel_health|platform_ratio):(ga4|meta|tiktok|google_ads)$/.test(k) || k === "session_tracking:ga4";
 
 function num(v: unknown): number | null {
   return typeof v === "number" && Number.isFinite(v) ? v : null;

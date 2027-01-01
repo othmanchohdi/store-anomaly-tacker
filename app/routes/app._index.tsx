@@ -33,6 +33,8 @@ const TRACKED_METRICS = [
   { metric: "Shopify orders", source: "Admin API", phase: 1, needs: "orders" },
   { metric: "Orders vs. ad-platform purchases", source: "Shopify, Google Ads, Meta, TikTok", phase: 1, needs: "ads" },
   { metric: "GA4 purchases vs. Shopify orders", source: "GA4 Data API", phase: 1, needs: "ga4" },
+  { metric: "GA4 sessions vs. store sessions", source: "GA4 Data API and web pixel", phase: 1, needs: "ga4" },
+  { metric: "Organic clicks and impressions", source: "Google Search Console", phase: 1, needs: "search_console" },
   { metric: "Pixel and event health", source: "GA4, Meta, TikTok, Google Ads", phase: 1, needs: "pixel" },
   { metric: "Product page step test", source: "Synthetic storefront run", phase: 2 },
   { metric: "Add-to-cart step test", source: "Synthetic storefront run", phase: 2 },
@@ -77,6 +79,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     if (needs === "pixel") return pixelLive ? "Live" : "Pixel not connected";
     if (needs === "orders") return shop.ordersCoverageFrom ? "Live" : "Syncing";
     if (needs === "ga4") return connected.has("ga4") ? "Live" : "Not connected";
+    if (needs === "search_console") return connected.has("search_console") ? "Live" : "Not connected";
     return compareSources.length ? "Live" : "Not connected";
   };
 
@@ -129,6 +132,16 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
           shopify: sum("shopify_pixel", "sessions_with_cart_additions"),
           values: compareSources.map((s) => sum(s, "add_to_cart")),
         },
+        // Only GA4 reports sessions; the ad platforms show a dash.
+        ...(connected.has("ga4")
+          ? [
+              {
+                metric: "Sessions",
+                shopify: sum("shopify_pixel", "sessions"),
+                values: compareSources.map((s) => (s === "ga4" ? sum(s, "sessions") : null)),
+              },
+            ]
+          : []),
       ],
     },
     tracked: TRACKED_METRICS.map((m) => ({
