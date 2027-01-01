@@ -1,0 +1,49 @@
+# Store Anomaly Tracker - Shopify app configuration.
+# After creating the app in the TheNextSprout Partner dashboard, run
+#   npm run config:link
+# which fills in client_id and links this file to that app. Then set
+# application_url and the redirect URLs to your Vercel URL.
+client_id = ""
+name = "Store Anomaly Tracker"
+application_url = "https://YOUR-APP.vercel.app"
+embedded = true
+
+[build]
+automatically_update_urls_on_dev = true
+include_config_on_deploy = true
+
+[access_scopes]
+# read_orders: order creation times for conversion rate (no customer fields requested)
+# write_pixels, read_customer_events: connect the app pixel that counts funnel steps
+# Optional, with ENABLE_SHOPIFYQL_BACKFILL=true: add read_reports (needs Level 2 protected customer data approval)
+scopes = "read_orders,write_pixels,read_customer_events"
+
+[auth]
+redirect_urls = ["https://YOUR-APP.vercel.app/auth/callback"]
+
+[webhooks]
+api_version = "2026-10"
+
+  [[webhooks.subscriptions]]
+  topics = ["app/uninstalled"]
+  uri = "/webhooks/app/uninstalled"
+
+  [[webhooks.subscriptions]]
+  topics = ["app/scopes_update"]
+  uri = "/webhooks/app/scopes_update"
+
+  [[webhooks.subscriptions]]
+  topics = ["shop/update"]
+  uri = "/webhooks/shop/update"
+
+  # Mandatory privacy webhooks for public apps
+  [[webhooks.subscriptions]]
+  compliance_topics = ["customers/data_request", "customers/redact", "shop/redact"]
+  uri = "/webhooks/compliance"
+
+  # Phase 2 (activity log / change history), not subscribed yet:
+  # products/update, collections/update, themes/publish, and admin activity events.
+  # TODO(open question from README): webhook coverage for pages, themes and Flow.
+
+[pos]
+embedded = false

@@ -1,0 +1,34 @@
+# Anomaly Tracker app pixel: counts funnel steps for the anomaly checks.
+# It sends no customer details: only the event type and time.
+type = "web_pixel_extension"
+name = "anomaly-pixel"
+runtime_context = "strict"
+# uid is added by Shopify CLI on first `shopify app deploy` / `shopify app dev`.
+
+# Load only when the visitor allows analytics. The pixel needs nothing else.
+[customer_privacy]
+analytics = true
+marketing = false
+preferences = false
+sale_of_data = "disabled"
+
+[settings]
+type = "object"
+
+[settings.fields.ingestKey]
+name = "Ingest key"
+description = "Secret key the app sets on install. Do not edit."
+type = "single_line_text_field"
+validations = [{ name = "min", value = "16" }]
+
+[settings.fields.endpoint]
+name = "Endpoint"
+description = "Where events are sent. Set by the app."
+type = "single_line_text_field"
+validations = [{ name = "min", value = "8" }]
+
+[settings.fields.shop]
+name = "Shop"
+description = "The store's myshopify domain. Set by the app."
+type = "single_line_text_field"
+validations = [{ name = "min", value = "5" }]

@@ -1,0 +1,195 @@
+// Store Anomaly Tracker - database schema (PostgreSQL).
+// On Vercel, use a Postgres provider such as Neon or Supabase.
+// DATABASE_URL is the pooled connection, DIRECT_URL the direct one for migrations.
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "rhel-openssl-3.0.x"]
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// Shopify session storage (shape required by @shopify/shopify-app-session-storage-prisma).
+model Session {
+  id                  String    @id
+  shop                String
+  state               String
+  isOnline            Boolean   @default(false)
+  scope               String?
+  expires             DateTime?
+  accessToken         String
+  userId              BigInt?
+  firstName           String?
+  lastName            String?
+  email               String?
+  accountOwner        Boolean   @default(false)
+  locale              String?
+  collaborator        Boolean?  @default(false)
+  emailVerified       Boolean?  @default(false)
+  refreshToken        String?
+  refreshTokenExpires DateTime?
+
+  @@index([shop])
+}
+
+enum Plan {
+  FREE
+  STARTER
+  GROWTH
+  AGENCY
+}
+
+// One row per installed store (one store per install).
+model Shop {
+  id               String    @id @default(cuid())
+  domain           String    @unique // example-store.myshopify.com
+  name             String?
+  email            String? // store contact email from Shopify
+  currency         String    @default("USD")
+  timezone         String    @default("UTC") // IANA zone, from Shopify
+  installedAt      DateTime  @default(now())
+  uninstalledAt    DateTime?
+  plan             Plan      @default(FREE)
+  subscriptionId   String?
+  trialUsedAt      DateTime? // one trial per store domain
+
+  // Web pixel
+  ingestKey        String    @unique // secret the app pixel sends with each event
+  webPixelId       String?
+  pixelFirstEventAt DateTime?
+
+  // Data coverage (first complete local date per source)
+  ordersCoverageFrom    String? // YYYY-MM-DD
+  analyticsCoverageFrom String? // ShopifyQL backfill, optional
+  pixelCoverageFrom     String?
+  backfillStatus        String  @default("pending") // pending | running | done | failed
+  backfillError         String?
+
+  // Settings
+  alertEmail       String?
+  emailAlerts      Boolean   @default(true)
+  slackWebhookEnc  String? // encrypted Slack incoming webhook URL (Growth and Agency)
+  slackAlerts      Boolean   @default(false)
+  aiProvider       String    @default("claude") // claude | chatgpt (used from Phase 2)
+  thresholds       Json? // per-store overrides of DEFAULT_THRESHOLDS
+
+  lastCheckAt      DateTime?
+  lastCheckSummary Json?
+  lastOrdersSyncAt DateTime?
+
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  buckets          MetricBucket[]
+  connections      Connection[]
+  anomalies        Anomaly[]
+  deliveries       AlertDelivery[]
+  checkRuns        CheckRun[]
+}
+
+// Hourly counters keyed by the shop's local date and hour.
+// source: shopify_pixel | shopify_orders | shopify_analytics | ga4 | google_ads | meta | tiktok
+// Daily-only sources (ad platforms) store the day total at hour 0.
+model MetricBucket {
+  id      BigInt @id @default(autoincrement())
+  shopId  String
+  source  String
+  metric  String
+  date    String // YYYY-MM-DD, shop local
+  hour    Int // 0-23, shop local
+  value   Int    @default(0)
+  shop    Shop   @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@unique([shopId, source, metric, date, hour])
+  @@index([shopId, date])
+}
+
+// An ad or analytics account linked with OAuth (read-only).
+model Connection {
+  id              String    @id @default(cuid())
+  shopId          String
+  provider        String // ga4 | google_ads | meta | tiktok
+  status          String    @default("pending") // pending | connected | error | disconnected
+  accountId       String? // GA4 property id, Ads customer id, Meta ad account / pixel id, TikTok advertiser id
+  accountName     String?
+  extra           Json? // provider-specific (e.g. Meta pixel id, login customer id)
+  accessTokenEnc  String?
+  refreshTokenEnc String?
+  tokenExpiresAt  DateTime?
+  scopes          String?
+  coverageFrom    String? // first complete local date synced
+  lastSyncAt      DateTime?
+  lastError       String?
+  connectedAt     DateTime  @default(now())
+  shop            Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@unique([shopId, provider])
+}
+
+// Short-lived OAuth state for ad-platform connections (CSRF protection).
+model OAuthState {
+  state     String   @id
+  shopId    String
+  provider  String
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+}
+
+model Anomaly {
+  id           String    @id @default(cuid())
+  shopId       String
+  metricKey    String
+  status       String    @default("open") // open | resolved
+  severity     String // critical | warning
+  category     String // storefront | tracking | traffic | unknown
+  title        String
+  likelyCause  String
+  nextCheck    String
+  observed     Float?
+  baseline     Float?
+  change       Float?
+  date         String // local date evaluated
+  details      Json?
+  okStreak     Int       @default(0)
+  lastOkDate   String?
+  detectedAt   DateTime  @default(now())
+  lastSeenAt   DateTime  @default(now())
+  resolvedAt   DateTime?
+  shop         Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  deliveries   AlertDelivery[]
+
+  @@index([shopId, status])
+  @@index([shopId, metricKey])
+}
+
+model AlertDelivery {
+  id         String   @id @default(cuid())
+  shopId     String
+  anomalyId  String?
+  metricKey  String
+  channel    String // email | slack
+  status     String // sent | failed | skipped
+  error      String?
+  sentAt     DateTime @default(now())
+  shop       Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  anomaly    Anomaly? @relation(fields: [anomalyId], references: [id], onDelete: SetNull)
+
+  @@index([shopId, metricKey, sentAt])
+}
+
+model CheckRun {
+  id         String    @id @default(cuid())
+  shopId     String
+  trigger    String // cron | manual | install
+  startedAt  DateTime  @default(now())
+  finishedAt DateTime?
+  summary    Json?
+  error      String?
+  shop       Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([shopId, startedAt])
+}

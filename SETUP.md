@@ -1,0 +1,185 @@
+# Store Anomaly Tracker: Phase 1 setup guide
+
+This guide takes the Phase 1 codebase from this folder to a working app on a Shopify development store, then to production. Steps marked **(you)** need your own accounts and can't be done for you.
+
+## What Phase 1 does
+
+- **Embedded Shopify app.** Merchants sign in with their Shopify admin account; there is no separate login. One store per install.
+- **Screens** (Polaris web components, matching Shopify admin): Overview, Anomalies, Store, Pixels and events, Diagnoses (Phase 2 placeholder), Connections, Settings, Plans.
+- **Data in:**
+  - **App pixel** (`extensions/anomaly-pixel`): counts sessions, sessions with an add to cart, sessions that reached checkout, and completed checkouts. It sends no customer data. It loads only with analytics consent.
+  - **Shopify orders** (Admin API): only each order's creation time, counted per hour. On install, 29 days of history are loaded so order-based checks work on day one.
+  - **GA4, Google Ads, Meta, TikTok**: read-only OAuth. Daily purchase counts (Meta: hourly pixel stats).
+- **Check engine** (`app/lib/engine`, pure code, fully unit-tested):
+  - Baseline: the same weekday over the last 28 days (median of the 4 days), measured up to the same hour of the day, so hourly checks compare like with like.
+  - Rules only run when the store has at least 100 sessions today (so far).
+  - 24-hour cooldown per metric; an open anomaly is updated rather than duplicated.
+  - Anomalies resolve after 2 consecutive days within the rule.
+  - Pixel-mismatch rule: tracked events falling while orders hold steady is classed as a **tracking** problem, not a store problem.
+- **Alerts**: email (Resend) on every plan; Slack (incoming webhook) on Growth and Agency. One message per check run, listing every new anomaly.
+- **Schedule**: Vercel Cron calls `/api/cron` every hour. Hourly checks on Starter and up; one daily check at 06:00 store time on Free.
+- **Billing**: Shopify Billing API, recurring every 30 days, 7-day trial once per store. Prices are the README's proposed prices.
+
+| Rule | Metric key | Default | Classed as |
+|---|---|---|---|
+| Add-to-cart rate drop vs baseline | `add_to_cart_rate` | 25% | Tracking if orders hold (within ±15%), otherwise storefront |
+| Reached-checkout rate drop | `reached_checkout_rate` | 25% | Same as above |
+| Conversion rate drop (orders / sessions) | `conversion_rate` | 20% | Traffic mix if sessions rose 20%+, otherwise storefront |
+| Platform purchases fall while orders hold (yesterday) | `pixel_health:<source>` | 50% | Tracking |
+| App pixel sessions collapse while orders hold (today) | `pixel_health:shopify_pixel` | 50% | Tracking |
+| Platform purchases per Shopify order leave the band (yesterday) | `platform_ratio:<source>` | 0.5 to 1.3 | Tracking (duplicate or gap) |
+
+Every threshold can be changed per store in Settings (the ratio band and steady band in code for now).
+
+## 1. Accounts you need (you)
+
+1. **Shopify Partner account**: the TheNextSprout Partner organization, plus a development store for testing.
+2. **Vercel** account. A **Pro** plan is needed for hourly cron jobs and the 5-minute cron time limit; Hobby only allows daily cron jobs.
+3. **PostgreSQL** database: Neon or Supabase, both available from the Vercel Marketplace.
+4. **Resend** account with a verified sending domain (for alert emails). Any email provider works if you change `sendEmail()` in `app/services/alerts.server.ts`.
+5. Later, for ad platforms: Google Cloud project, Google Ads developer token, Meta developer app, TikTok for Business developer app (see step 7).
+
+## 2. Create the app in the Partner dashboard (you)
+
+1. In the TheNextSprout Partner dashboard: **Apps > Create app > Create app manually**. Name it "Store Anomaly Tracker".
+2. Note the **Client ID** and **Client secret**.
+3. On your computer, in this folder:
+   ```bash
+   npm install
+   npm install -g @shopify/cli@latest
+   npm run config:link      # choose the app you just created; fills client_id in shopify.app.toml
+   ```
+
+## 3. Database (you)
+
+1. Create a Postgres database (Neon or Supabase). Copy two connection strings:
+   - `DATABASE_URL`: the **pooled** connection (with `pgbouncer=true` on Neon).
+   - `DIRECT_URL`: the **direct** connection, used for migrations.
+2. Migrations run automatically on each Vercel build (`npm run vercel-build` runs `prisma migrate deploy`). To run them by hand: `npx prisma migrate deploy`.
+
+## 4. Vercel project and environment variables (you)
+
+1. Push this folder to a Git repository and import it in Vercel, or run `vercel` from this folder. Vercel detects React Router; `vercel.json` sets the build command and the hourly cron.
+2. Add these environment variables in **Vercel > Project > Settings > Environment Variables**:
+
+| Variable | Required | What it is |
+|---|---|---|
+| `SHOPIFY_API_KEY` | Yes | Client ID from the Partner dashboard |
+| `SHOPIFY_API_SECRET` | Yes | Client secret |
+| `SHOPIFY_APP_URL` | Yes | Your Vercel URL, e.g. `https://store-anomaly-tracker.vercel.app` |
+| `SCOPES` | Yes | `read_orders,write_pixels,read_customer_events` (must match `shopify.app.toml`) |
+| `DATABASE_URL` | Yes | Pooled Postgres URL |
+| `DIRECT_URL` | Yes | Direct Postgres URL |
+| `ENCRYPTION_KEY` | Yes | 32 random bytes, base64: `openssl rand -base64 32`. Encrypts ad tokens and Slack URLs. Never change it after launch, or stored tokens can't be read. |
+| `CRON_SECRET` | Yes | Long random string. Vercel Cron sends it automatically. |
+| `RESEND_API_KEY` | Yes, for email | From Resend |
+| `ALERT_FROM_EMAIL` | Yes, for email | e.g. `Store Anomaly Tracker <alerts@thenextsprout.com>` (domain verified in Resend) |
+| `BILLING_TEST` | No | Leave unset while testing (test charges). Set to `false` only in production. |
+| `SHOPIFY_APP_HANDLE` | No | The app handle in admin URLs, if different from the client ID. Used in email links. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | For GA4 and Google Ads | Google OAuth client |
+| `GOOGLE_ADS_DEVELOPER_TOKEN` | For Google Ads | From the Google Ads API Center |
+| `GOOGLE_ADS_LOGIN_CUSTOMER_ID` | No | Manager account id, if you access client accounts through one |
+| `GOOGLE_ADS_API_VERSION` | No | Default `v22`. Check the current version before launch. |
+| `META_APP_ID`, `META_APP_SECRET` | For Meta | Meta developer app |
+| `META_GRAPH_VERSION` | No | Default `v23.0`. Check the current version before launch. |
+| `TIKTOK_APP_ID`, `TIKTOK_APP_SECRET` | For TikTok | TikTok for Business developer app |
+| `ENABLE_SHOPIFYQL_BACKFILL` | No | `true` to backfill funnel history from Shopify analytics (see "Optional" below) |
+| `PIXEL_MAX_EVENTS_PER_MINUTE` | No | Per-store cap on pixel events, default 6000 |
+
+A platform whose variables are missing shows "Not available yet" on the Connections page; the rest of the app works.
+
+3. Deploy. Check that `https://YOUR-APP.vercel.app/` shows the landing page.
+
+## 5. Point the Shopify app at Vercel and deploy its config (you)
+
+1. In `shopify.app.toml`, replace `https://YOUR-APP.vercel.app` (in `application_url` and `redirect_urls`) with your Vercel URL.
+2. Run:
+   ```bash
+   npm run deploy      # shopify app deploy: pushes the app config, webhooks and the app pixel
+   ```
+   This creates a new app version in the Partner dashboard. The first deploy adds a `uid` to `extensions/anomaly-pixel/shopify.extension.toml`; commit that change.
+
+## 6. Install on a development store and test (you)
+
+1. Partner dashboard > your app > **Test your app** > choose the development store > install.
+2. On install the app: saves the store, connects the app pixel, and loads 29 days of order history. Open the app: Overview should show "Last check: never" and the baseline banner.
+3. In the store admin, **Settings > Customer events** should list "anomaly-pixel" as connected.
+4. Visit the storefront, add something to the cart and start checkout. Within a minute, rows appear in the `MetricBucket` table (`source = shopify_pixel`).
+5. Settings > **Send a test alert** checks email delivery.
+6. **Run check now** on Overview syncs orders and runs the checks. Funnel checks wait for the baseline (the pixel needs about 3 weeks of data); order and platform checks use history loaded at install.
+7. To test alerts without waiting 3 weeks, seed data in a local database with the integration test as a model (`tests/integration.db.test.ts`).
+
+Local development instead of Vercel: `npm run dev` (Shopify CLI tunnel). Set `DATABASE_URL` and `DIRECT_URL` in `.env` to a local Postgres first.
+
+## 7. Ad-platform developer apps (you)
+
+Each platform has its own developer app and review. The roadmap recommends shipping Shopify and GA4 first, because Meta and TikTok reviews can delay launch.
+
+Redirect URIs to register (replace the domain):
+- GA4: `https://YOUR-APP.vercel.app/oauth/ga4/callback`
+- Google Ads: `https://YOUR-APP.vercel.app/oauth/google_ads/callback`
+- Meta: `https://YOUR-APP.vercel.app/oauth/meta/callback`
+- TikTok: `https://YOUR-APP.vercel.app/oauth/tiktok/callback`
+
+**Google (GA4 and Google Ads)**
+1. Google Cloud Console: create a project; enable **Google Analytics Data API**, **Google Analytics Admin API** and **Google Ads API**.
+2. OAuth consent screen: external, with scopes `analytics.readonly` and `adwords`. Both are sensitive or restricted scopes: Google verification is needed before public launch.
+3. Credentials > OAuth client ID > Web application, with the two Google redirect URIs above. Copy the ID and secret.
+4. Google Ads: apply for a **developer token** in the API Center of a Google Ads manager account. Basic access is required to read accounts you don't own.
+
+**Meta**
+1. developers.facebook.com: create an app (type Business), add **Facebook Login for Business** and **Marketing API**.
+2. Add the Meta redirect URI to the valid OAuth redirect URIs.
+3. Request **ads_read** through App Review (and Business Verification). Until approved, only app admins and testers can connect.
+4. Meta long-lived tokens last about 60 days and can't be refreshed; the app shows "Needs reconnecting" when one expires.
+
+**TikTok**
+1. business-api.tiktok.com: create a developer app, add the TikTok redirect URI, request **Reporting** permissions.
+2. Wait for TikTok app approval, then copy the App ID and Secret.
+
+## 8. Before App Store submission (you)
+
+- **Protected customer data**: Partner dashboard > API access > request access to protected customer data for the Order object. The app reads only order creation times and stores no personal data; say so in the request. Shopify lists this as the main launch risk in the roadmap.
+- App listing, icon (from the design canvas), support email, privacy policy and terms URLs, under the TheNextSprout organization.
+- Set `BILLING_TEST=false` in production.
+- Check the pricing decision: this code uses the Billing API. If you prefer Shopify's **managed pricing** (plans set in the Partner dashboard), remove the `billing` block in `app/shopify.server.ts` and the Plans page actions, and read the active plan from the subscription instead.
+- Submit for review.
+
+## Optional: funnel history on day one (ShopifyQL)
+
+By default, funnel checks start once the app pixel has about 3 weeks of same-weekday data. To backfill funnel history from Shopify's own analytics instead:
+1. Add `read_reports` to `scopes` in `shopify.app.toml` and `SCOPES`.
+2. Get Shopify's approval for **Level 2 protected customer data** (required by `shopifyqlQuery`).
+3. Set `ENABLE_SHOPIFYQL_BACKFILL=true`.
+This code path is written but not yet run against a live store: verify the ShopifyQL column names first (`app/services/shopifyql.server.ts`).
+
+## Project layout
+
+```
+app/
+  lib/engine/        check engine: rules, baseline, reconcile, copy (pure, tested)
+  lib/connectors/    response parsers for GA4, Google Ads, Meta, TikTok (pure, tested)
+  lib/               time zones, plans, alert email/Slack builders, pixel payload parser
+  services/          database, Shopify, ad-platform, alert and scheduler code (*.server.ts)
+  routes/            screens (app.*), webhooks, /api/pixel, /api/cron, /oauth/:provider/callback
+extensions/anomaly-pixel/   the app pixel (web pixel extension)
+prisma/              schema and migrations (PostgreSQL)
+tests/               unit tests + database integration test
+```
+
+## Commands
+
+```bash
+npm test                  # unit tests
+TEST_DATABASE_URL=postgresql://... npm test   # also runs the database integration test (use a throwaway database)
+npm run typecheck
+npm run build
+npm run dev               # Shopify CLI dev server with tunnel
+npm run deploy            # push app config and the pixel extension to Shopify
+```
+
+## Scaling notes
+
+- The hourly job processes stores oldest-check-first and stops before the time limit; stores not reached run next hour. Past a few hundred stores, move per-store work to a queue (Vercel Queues, Inngest or QStash) and keep `/api/cron` as the dispatcher.
+- Each pixel event is one upsert into an hourly counter. Very busy stores may need batching in a queue or Redis in front of Postgres.
+- The pixel endpoint checks each store's secret key and caps events per minute per instance. The key is visible in the storefront (as with any pixel), so numbers can't be fully trusted against deliberate tampering; the checks rely on large relative changes, which limits the impact.
