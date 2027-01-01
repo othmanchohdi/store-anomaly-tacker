@@ -12,15 +12,23 @@ const PLATFORMS = ["ga4", "meta", "tiktok", "google_ads"] as const;
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { shop } = await requireShop(request);
-  const yesterday = addDays(toLocalParts(new Date(), shop.timezone).date, -1);
-  const [connections, buckets] = await Promise.all([
+  const today = toLocalParts(new Date(), shop.timezone).date;
+  const yesterday = addDays(today, -1);
+  const [connections, buckets, todayBuckets] = await Promise.all([
     prisma.connection.findMany({ where: { shopId: shop.id, status: "connected" } }),
     prisma.metricBucket.groupBy({
       by: ["source", "metric"],
       where: { shopId: shop.id, date: yesterday },
       _sum: { value: true },
     }),
+    // Today so far, so a test visit shows up without waiting for tomorrow's table.
+    prisma.metricBucket.groupBy({
+      by: ["metric"],
+      where: { shopId: shop.id, date: today, source: "shopify_pixel" },
+      _sum: { value: true },
+    }),
   ]);
+  const todayVal = (m: string) => todayBuckets.find((b) => b.metric === m)?._sum.value ?? 0;
   const connected = new Set(connections.map((c) => c.provider));
   const val = (s: string, m: string) => buckets.find((b) => b.source === s && b.metric === m)?._sum.value ?? null;
   const evaluations = evaluationsOf(shop.lastCheckSummary);
@@ -47,6 +55,13 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   return {
     domain: shop.domain,
     pixelLive: !!shop.webPixelId,
+    firstEventAt: shop.pixelFirstEventAt?.toISOString() ?? null,
+    today: {
+      sessions: todayVal("sessions"),
+      carts: todayVal("sessions_with_cart_additions"),
+      checkouts: todayVal("sessions_reached_checkout"),
+      purchases: todayVal("checkout_completed"),
+    },
     platformsConnected: PLATFORMS.filter((p) => connected.has(p)).length,
     date: yesterday,
     cards,
@@ -87,9 +102,16 @@ export default function Pixels() {
                   ? "Counting sessions, add to cart, checkout starts and purchases. No customer details."
                   : "Not connected yet. Funnel checks and Shopify event counts need it."}
               </s-text>
+              {d.pixelLive ? (
+                <s-text color="subdued" fontVariantNumeric="tabular-nums">
+                  {d.firstEventAt
+                    ? `Today so far: ${formatCount(d.today.sessions)} sessions, ${formatCount(d.today.carts)} with an add to cart, ${formatCount(d.today.checkouts)} reached checkout, ${formatCount(d.today.purchases)} purchases.`
+                    : "No events received yet. Visit your storefront to send the first one."}
+                </s-text>
+              ) : null}
             </s-stack>
             {d.pixelLive ? (
-              <s-badge tone="success">Live</s-badge>
+              <s-badge tone={d.firstEventAt ? "success" : "info"}>{d.firstEventAt ? "Live" : "Waiting for first event"}</s-badge>
             ) : (
               <s-button variant="primary" href="/app">
                 Set up on Overview

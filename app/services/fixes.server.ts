@@ -24,7 +24,8 @@ async function log(fix: Pick<Fix, "id" | "shopId">, action: string, actor: strin
 
 async function appPixelState(admin: AdminGraphql): Promise<{ connected: boolean; id: string | null; settings: unknown }> {
   try {
-    const d: any = await gql(admin, `#graphql query AnomalyFixPixel { webPixel { id settings } }`);
+    const d: any = await gql(admin, `#graphql
+    query AnomalyFixPixel { webPixel { id settings } }`);
     return { connected: !!d?.webPixel?.id, id: d?.webPixel?.id ?? null, settings: d?.webPixel?.settings ?? null };
   } catch (err) {
     // Shopify answers "not found" when no pixel exists.
@@ -34,26 +35,30 @@ async function appPixelState(admin: AdminGraphql): Promise<{ connected: boolean;
 }
 
 async function liveTheme(admin: AdminGraphql): Promise<{ id: string; name: string } | null> {
-  const d: any = await gql(admin, `#graphql query AnomalyFixLiveTheme { themes(first: 1, roles: [MAIN]) { nodes { id name } } }`);
+  const d: any = await gql(admin, `#graphql
+    query AnomalyFixLiveTheme { themes(first: 1, roles: [MAIN]) { nodes { id name } } }`);
   return d?.themes?.nodes?.[0] ?? null;
 }
 
 async function themeById(admin: AdminGraphql, id: string): Promise<{ id: string; name: string; role: string } | null> {
-  const d: any = await gql(admin, `#graphql query AnomalyFixTheme($id: ID!) { theme(id: $id) { id name role } }`, { id });
+  const d: any = await gql(admin, `#graphql
+    query AnomalyFixTheme($id: ID!) { theme(id: $id) { id name role } }`, { id });
   return d?.theme ?? null;
 }
 
 async function productByHandle(admin: AdminGraphql, handle: string) {
   const d: any = await gql(
     admin,
-    `#graphql query AnomalyFixProduct($q: String!) { products(first: 1, query: $q) { nodes { id handle title status } } }`,
+    `#graphql
+    query AnomalyFixProduct($q: String!) { products(first: 1, query: $q) { nodes { id handle title status } } }`,
     { q: `handle:${handle}` },
   );
   return d?.products?.nodes?.[0] ?? null;
 }
 
 async function productStatus(admin: AdminGraphql, id: string): Promise<string | null> {
-  const d: any = await gql(admin, `#graphql query AnomalyFixProductStatus($id: ID!) { product(id: $id) { status } }`, { id });
+  const d: any = await gql(admin, `#graphql
+    query AnomalyFixProductStatus($id: ID!) { product(id: $id) { status } }`, { id });
   return d?.product?.status ?? null;
 }
 
@@ -159,7 +164,8 @@ async function userErrors(res: any, key: string) {
 async function publishTheme(admin: AdminGraphql, id: string) {
   const r: any = await gql(
     admin,
-    `#graphql mutation AnomalyFixThemePublish($id: ID!) { themePublish(id: $id) { theme { id } userErrors { field message } } }`,
+    `#graphql
+    mutation AnomalyFixThemePublish($id: ID!) { themePublish(id: $id) { theme { id } userErrors { field message } } }`,
     { id },
   );
   await userErrors(r, "themePublish");
@@ -168,7 +174,8 @@ async function publishTheme(admin: AdminGraphql, id: string) {
 async function setProductStatus(admin: AdminGraphql, id: string, status: string) {
   const r: any = await gql(
     admin,
-    `#graphql mutation AnomalyFixProductStatus($product: ProductUpdateInput!) { productUpdate(product: $product) { product { id status } userErrors { field message } } }`,
+    `#graphql
+    mutation AnomalyFixProductStatus($product: ProductUpdateInput!) { productUpdate(product: $product) { product { id status } userErrors { field message } } }`,
     { product: { id, status } },
   );
   await userErrors(r, "productUpdate");
@@ -304,7 +311,8 @@ async function rollback(fix: Fix, ctx: ActionContext, now: Date): Promise<Action
     case "pixel_delete": {
       const r: any = await gql(
         ctx.admin,
-        `#graphql mutation AnomalyFixPixelDelete($id: ID!) { webPixelDelete(id: $id) { deletedWebPixelId userErrors { field message } } }`,
+        `#graphql
+    mutation AnomalyFixPixelDelete($id: ID!) { webPixelDelete(id: $id) { deletedWebPixelId userErrors { field message } } }`,
         { id: spec.id },
       );
       await userErrors(r, "webPixelDelete");
@@ -314,7 +322,8 @@ async function rollback(fix: Fix, ctx: ActionContext, now: Date): Promise<Action
     case "pixel_settings": {
       const r: any = await gql(
         ctx.admin,
-        `#graphql mutation AnomalyFixPixelRestore($id: ID!, $webPixel: WebPixelInput!) { webPixelUpdate(id: $id, webPixel: $webPixel) { userErrors { field message } } }`,
+        `#graphql
+    mutation AnomalyFixPixelRestore($id: ID!, $webPixel: WebPixelInput!) { webPixelUpdate(id: $id, webPixel: $webPixel) { userErrors { field message } } }`,
         { id: spec.id, webPixel: { settings: typeof spec.settings === "string" ? JSON.parse(spec.settings) : spec.settings } },
       );
       await userErrors(r, "webPixelUpdate");

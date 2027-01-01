@@ -1,5 +1,15 @@
 import type { AdminGraphql } from "../shopify.server";
 
+/**
+ * "#graphql" is only a tag for editor highlighting, but to GraphQL it is a
+ * comment that runs to the end of the line. On a one-line document it hides the
+ * whole operation and Shopify answers "syntax error, unexpected end of file".
+ * Move anything after the tag onto its own line.
+ */
+export function normalizeGraphqlDocument(query: string): string {
+  return query.replace(/^(\s*#graphql)[ \t]+(?=\S)/, "$1\n");
+}
+
 /** Run an Admin GraphQL call, retrying when Shopify throttles. */
 export async function gql<T = any>(
   admin: AdminGraphql,
@@ -10,7 +20,7 @@ export async function gql<T = any>(
   let lastErr: unknown;
   for (let i = 0; i < attempts; i++) {
     try {
-      const res = await admin.graphql(query, variables ? { variables } : undefined);
+      const res = await admin.graphql(normalizeGraphqlDocument(query), variables ? { variables } : undefined);
       const json = (await res.json()) as { data?: T; errors?: { message: string; extensions?: { code?: string } }[] };
       const throttled = json.errors?.some((e) => e.extensions?.code === "THROTTLED");
       if (throttled) {

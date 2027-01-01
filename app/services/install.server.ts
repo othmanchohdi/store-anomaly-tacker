@@ -54,7 +54,8 @@ export async function ensureWebPixel(admin: AdminGraphql, shop: { id: string; do
   const errors = created.webPixelCreate.userErrors as { code: string; message: string }[];
   if (!id && errors.some((e) => e.code === "TAKEN")) {
     // Already connected (reinstall): update settings so the key and URL are current.
-    const existing: any = await gql(admin, `#graphql query AnomalyPixel { webPixel { id } }`);
+    const existing: any = await gql(admin, `#graphql
+    query AnomalyPixel { webPixel { id } }`);
     id = existing.webPixel?.id;
     if (id) {
       const updated: any = await gql(
